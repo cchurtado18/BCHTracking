@@ -46,6 +46,13 @@
         <a id="nic-register-arrived" class="cx-btn cx-btn-secondary nic-register-arrived" href="{{ session('register_url', '#') }}" @unless(session('register_url')) hidden @endunless>
             Registrar paquete llegado en este {{ $consolidation->unitNoun() }}
         </a>
+        @php $attachOffer = session('attach_offer'); @endphp
+        <form id="nic-attach-existing" method="POST" action="{{ $attachOffer['url'] ?? route('nic-consolidations.attach-existing', $consolidation->id) }}" class="nic-attach-form" @unless($attachOffer) hidden @endunless>
+            @csrf
+            <input type="hidden" name="preregistration_id" id="nic-attach-id" value="{{ $attachOffer['preregistration_id'] ?? '' }}">
+            <button type="submit" class="cx-btn cx-btn-secondary nic-register-arrived" id="nic-attach-btn">{{ $attachOffer['label'] ?? 'Agregar a este '.$consolidation->unitNoun().' como llegado' }}</button>
+            <p class="cx-scan-hint nic-attach-hint">El paquete ya está en el sistema pero no se agregó a este {{ $consolidation->unitNoun() }} en Miami. Al agregarlo queda dentro de este {{ $consolidation->unitNoun() }} y recibido en Nicaragua.</p>
+        </form>
         <p class="cx-scan-hint nic-register-hint">Si el paquete llegó en este {{ $consolidation->unitNoun() }} pero no estaba registrado en Miami, regístrelo aquí: queda dentro de este {{ $consolidation->unitNoun() }} como recibido en Nicaragua.</p>
     </div>
 
@@ -196,6 +203,8 @@
 .nic-register-arrived { margin-top: 0.55rem; border-color: #F3D19C; background: #FFF6E8; color: #7a5200; }
 .nic-register-arrived[hidden] { display: none; }
 .nic-register-hint { display: none; margin: 0.4rem 0 0; }
+.nic-attach-form[hidden] { display: none; }
+.nic-attach-hint { margin: 0.4rem 0 0; }
 .nic-register-arrived:not([hidden]) + .nic-register-hint { display: block; }
 .cx-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.75rem; margin-bottom: 1.15rem; }
 .cx-kpi-card {
@@ -252,6 +261,19 @@
     var input = document.getElementById('code');
     var feedback = document.getElementById('nic-scan-feedback');
     var registerLink = document.getElementById('nic-register-arrived');
+    var attachForm = document.getElementById('nic-attach-existing');
+
+    function setAttach(offer) {
+        if (!attachForm) return;
+        if (offer && offer.url) {
+            attachForm.action = offer.url;
+            document.getElementById('nic-attach-id').value = offer.preregistration_id;
+            document.getElementById('nic-attach-btn').textContent = offer.label;
+            attachForm.hidden = false;
+        } else {
+            attachForm.hidden = true;
+        }
+    }
     var debounceTimer = null;
 
     function setRegisterLink(url) {
@@ -295,6 +317,7 @@
             input.disabled = false;
             input.focus();
             setRegisterLink(result.ok ? null : result.data.register_url);
+            setAttach(result.ok ? null : result.data.attach);
 
             if (result.ok && result.data.success) {
                 showFeedback(result.data.message, false);

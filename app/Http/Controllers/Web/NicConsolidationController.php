@@ -8,6 +8,7 @@ use App\Models\ConsolidationItem;
 use App\Models\Preregistration;
 use App\Support\TrackingCode;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class NicConsolidationController extends Controller
 {
@@ -139,14 +140,21 @@ class NicConsolidationController extends Controller
             $anyInSack = ConsolidationItem::where('consolidation_id', $consolidation->id)
                 ->whereIn('preregistration_id', $matchingPreregIds)
                 ->exists();
-            $message = $anyInSack
-                ? 'Todos los paquetes con este código ya fueron escaneados.'
-                : 'El paquete no pertenece a este '.$consolidation->unitNoun().'.';
-            if ($wantsJson) {
-                return response()->json(['success' => false, 'message' => $message], 422);
+            if ($anyInSack) {
+                $message = 'Todos los paquetes con este código ya fueron escaneados.';
+                if ($wantsJson) {
+                    return response()->json(['success' => false, 'message' => $message], 422);
+                }
+
+                return back()->with('warning', $message);
             }
 
-            return back()->with($anyInSack ? 'warning' : 'error', $message);
+            [$message, $attach] = $this->attachOffer($consolidation, $matchingPreregIds);
+            if ($wantsJson) {
+                return response()->json(['success' => false, 'message' => $message, 'attach' => $attach], 422);
+            }
+
+            return back()->with('error', $message)->with('attach_offer', $attach);
         }
 
         $preregistration = $item->preregistration ?? Preregistration::find($item->preregistration_id);
@@ -215,6 +223,103 @@ class NicConsolidationController extends Controller
 
         return redirect()->route('nic-consolidations.show', $consolidation->id)
             ->with('success', $message);
+    }
+
+    /**
+     * Paquete que existe en el sistema pero no vino en un saco enviado: se puede agregar a este como llegado.
+     */
+    public function attachExisting(Request $request, string $id)
+    {
+        $consolidation = Consolidation::query()->findOrFail($id);
+        $data = $request->validate(['preregistration_id' => 'required|integer']);
+        $back = redirect()->route('nic-consolidations.show', $consolidation->id);
+
+        if ($consolidation->status !== 'SENT') {
+            return $back->with('error', 'Solo se pueden recibir paquetes en '.$consolidation->unitNoun(true).' enviados.');
+        }
+
+        $preregistration = Preregistration::query()->findOrFail($data['preregistration_id']);
+        $problem = $this->attachProblem($consolidation, $preregistration);
+        if ($problem) {
+            return $back->with('error', $problem);
+        }
+
+        DB::transaction(function () use ($consolidation, $preregistration) {
+            $item = ConsolidationItem::query()->where('preregistration_id', $preregistration->id)->lockForUpdate()->first();
+            if ($item) {
+                $item->update(['consolidation_id' => $consolidation->id, 'scanned_at' => now()]);
+            } else {
+                ConsolidationItem::create([
+                    'consolidation_id' => $consolidation->id,
+                    'preregistration_id' => $preregistration->id,
+                    'scanned_at' => now(),
+                ]);
+            }
+            $preregistration->update([
+                'status' => 'IN_WAREHOUSE_NIC',
+                'received_nic_at' => now(),
+            ]);
+        });
+
+        $code = $preregistration->warehouse_code ?: $preregistration->tracking_external;
+
+        return $back->with('success', 'Paquete '.$code.' ('.$preregistration->label_name.') agregado a este '.$consolidation->unitNoun().' y recibido en Nicaragua.');
+    }
+
+    /**
+     * @param  array<int, int>  $preregistrationIds
+     * @return array{0: string, 1: array<string, mixed>|null}
+     */
+    private function attachOffer(Consolidation $consolidation, array $preregistrationIds): array
+    {
+        $candidates = Preregistration::query()
+            ->with('consolidationItem.consolidation')
+            ->whereIn('id', $preregistrationIds)
+            ->orderByRaw('COALESCE(bulto_index, 999) ASC')
+            ->get();
+
+        $firstProblem = null;
+        foreach ($candidates as $candidate) {
+            $problem = $this->attachProblem($consolidation, $candidate);
+            if ($problem === null) {
+                $code = $candidate->warehouse_code ?: $candidate->tracking_external;
+
+                return [
+                    'El paquete '.$code.' ('.$candidate->label_name.') está en el sistema pero no vino en este '.$consolidation->unitNoun().'.',
+                    [
+                        'url' => route('nic-consolidations.attach-existing', $consolidation->id),
+                        'preregistration_id' => $candidate->id,
+                        'label' => 'Agregar '.$code.' a este '.$consolidation->unitNoun().' como llegado',
+                    ],
+                ];
+            }
+            $firstProblem ??= $problem;
+        }
+
+        return [$firstProblem ?? 'El paquete no pertenece a este '.$consolidation->unitNoun().'.', null];
+    }
+
+    private function attachProblem(Consolidation $consolidation, Preregistration $preregistration): ?string
+    {
+        $current = $preregistration->consolidationItem?->consolidation;
+        if ($current && (int) $current->id === (int) $consolidation->id) {
+            return 'El paquete ya está en este '.$consolidation->unitNoun().'.';
+        }
+        if ($current && $current->status !== 'OPEN') {
+            return 'El paquete pertenece al '.$current->unitNoun().' '.$current->code.', no a este.';
+        }
+        if ($preregistration->status === 'PHOTO_PENDING') {
+            return 'El paquete está en el sistema pero le faltan datos (pendiente por completar). Complételo antes de recibirlo.';
+        }
+        if (! in_array($preregistration->status, ['RECEIVED_MIAMI', 'IN_TRANSIT'], true)) {
+            return 'El paquete ya fue recibido o entregado (estado: '.$preregistration->status.').';
+        }
+        if (! \App\Support\ServiceType::matchesRoute($preregistration->service_type, $consolidation->service_type)) {
+            return 'El paquete es '.\App\Support\ServiceType::routeLabelLower($preregistration->service_type)
+                .' y este '.$consolidation->unitNoun().' es '.\App\Support\ServiceType::routeLabelLower($consolidation->service_type).'.';
+        }
+
+        return null;
     }
 
     private function preregistrationWeightLbs(?Preregistration $p): float
