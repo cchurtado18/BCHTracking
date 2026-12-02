@@ -47,6 +47,20 @@ class NicReturnMissingTest extends TestCase
         return User::factory()->create(['agency_id' => null, 'is_admin' => true]);
     }
 
+    public function test_missing_list_has_search_by_tracking(): void
+    {
+        $this->packageInSack('890011');
+        $this->packageInSack('000012', true);
+
+        $this->actingAs($this->admin())->get(route('nic-consolidations.show', $this->sack->id))
+            ->assertOk()
+            ->assertSee('id="nic-missing-search"', false)
+            ->assertSee('Buscar en faltantes por tracking, código o cliente')
+            ->assertSee('data-search="1ZRETURN890011 890011 CLIENTE 890011"', false)
+            ->assertSee('Tracking:')
+            ->assertDontSee('data-search="1ZRETURN000012', false);
+    }
+
     public function test_marked_missing_packages_go_back_to_miami_without_sack(): void
     {
         $first = $this->packageInSack('890001');

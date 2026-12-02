@@ -110,9 +110,17 @@
                     @if($canReturnMissing)
                     <p class="cx-scan-hint nic-return-help">Si un paquete aparece aquí pero <strong>no vino</strong> en este {{ $consolidation->unitNoun() }}, toque “No vino” para sacarlo. Vuelve a Miami y se puede enviar en otro {{ $consolidation->unitNoun() }}.</p>
                     @endif
+                    <div class="nic-missing-search">
+                        <input type="search" id="nic-missing-search" class="nic-missing-search-input" autocomplete="off" autocapitalize="characters" spellcheck="false"
+                               placeholder="Buscar en faltantes por tracking, código o cliente" aria-label="Buscar en paquetes faltantes">
+                        <span id="nic-missing-search-count" class="nic-missing-search-count" hidden></span>
+                    </div>
+                    <p id="nic-missing-search-empty" class="cx-empty-msg nic-missing-search-empty" hidden>Ningún paquete faltante coincide con la búsqueda.</p>
                     <div id="nic-missing-list" class="cx-item-list nic-missing-list">
                         @foreach($missingItems as $item)
-                        <div class="nic-item-row nic-missing-item" data-code="{{ $item->preregistration->warehouse_code ?? $item->preregistration->tracking_external ?? '' }}">
+                        @php $missingPre = $item->preregistration; @endphp
+                        <div class="nic-item-row nic-missing-item" data-code="{{ $missingPre->warehouse_code ?? $missingPre->tracking_external ?? '' }}"
+                             data-search="{{ implode(' ', array_filter([$missingPre->tracking_external, $missingPre->warehouse_code, $missingPre->label_name])) }}">
                             @php $missingCode = $item->preregistration->warehouse_code ?? $item->preregistration->tracking_external ?? 'N/A'; @endphp
                             @if($canReturnMissing)
                             <form method="POST" action="{{ route('nic-consolidations.return-missing', $consolidation->id) }}" class="nic-return-row-form"
@@ -125,6 +133,9 @@
                             <div class="nic-item-name">{{ $item->preregistration->label_name }}</div>
                             <div class="nic-item-meta">
                                 Código: <span class="font-mono">{{ $item->preregistration->warehouse_code ?? $item->preregistration->tracking_external ?? 'N/A' }}</span>
+                                @if($missingPre->tracking_external && $missingPre->warehouse_code)
+                                <span class="nic-item-tracking">· Tracking: <span class="font-mono">{{ $missingPre->tracking_external }}</span></span>
+                                @endif
                                 @if($item->preregistration->bultos_total && $item->preregistration->bultos_total > 1)
                                 <span class="nic-item-bulto">(bulto {{ $item->preregistration->bulto_index }} de {{ $item->preregistration->bultos_total }})</span>
                                 @endif
@@ -225,6 +236,17 @@
 }
 .nic-return-btn:hover { background: #FEF2F2; }
 .nic-missing-item::after { content: ''; display: block; clear: both; }
+.nic-missing-item[hidden] { display: none; }
+.nic-missing-search { display: flex; align-items: center; gap: 0.6rem; margin: 0 0 0.6rem; }
+.nic-missing-search-input {
+    flex: 1; min-width: 0; padding: 0.55rem 0.8rem; border: 1px solid var(--cx-line); border-radius: 0.6rem;
+    font-size: 0.9rem; background: #fff;
+}
+.nic-missing-search-input:focus { outline: none; border-color: var(--cx-blue); box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12); }
+.nic-missing-search-count { flex-shrink: 0; font-size: 0.78rem; font-weight: 700; color: #64748b; }
+.nic-missing-search-count[hidden], .nic-missing-search-empty[hidden] { display: none; }
+.nic-missing-search-empty { margin: 0 0 0.6rem; }
+.nic-item-tracking { color: #64748b; }
 .nic-attach-hint { margin: 0.4rem 0 0; }
 .nic-register-arrived:not([hidden]) + .nic-register-hint { display: block; }
 .cx-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.75rem; margin-bottom: 1.15rem; }
@@ -369,6 +391,7 @@
                             break;
                         }
                     }
+                    filterMissing();
                 }
             } else {
                 showFeedback(result.data.message || 'Error', true);
@@ -378,6 +401,39 @@
             input.disabled = false;
             input.focus();
             showFeedback('Error de conexión.', true);
+        });
+    }
+
+    // Buscar dentro de los faltantes (tracking, código de bodega o cliente). No escanea nada.
+    var missingSearch = document.getElementById('nic-missing-search');
+    function searchKey(value) {
+        return String(value || '').toUpperCase().replace(/[^A-Z0-9ÁÉÍÓÚÑÜ ]/g, '').replace(/\s+/g, ' ').trim();
+    }
+    function filterMissing() {
+        var list = document.getElementById('nic-missing-list');
+        if (!list || !missingSearch) return;
+        var q = searchKey(missingSearch.value);
+        var qCompact = q.replace(/ /g, '');
+        var items = list.querySelectorAll('.nic-missing-item');
+        var shown = 0;
+        for (var i = 0; i < items.length; i++) {
+            var hay = searchKey(items[i].getAttribute('data-search'));
+            var match = !q || hay.indexOf(q) !== -1 || hay.replace(/ /g, '').indexOf(qCompact) !== -1;
+            items[i].hidden = !match;
+            if (match) shown++;
+        }
+        var count = document.getElementById('nic-missing-search-count');
+        if (count) {
+            count.hidden = !q;
+            count.textContent = shown + ' de ' + items.length;
+        }
+        var empty = document.getElementById('nic-missing-search-empty');
+        if (empty) empty.hidden = !q || shown > 0;
+    }
+    if (missingSearch) {
+        missingSearch.addEventListener('input', filterMissing);
+        missingSearch.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape') { missingSearch.value = ''; filterMissing(); }
         });
     }
 
