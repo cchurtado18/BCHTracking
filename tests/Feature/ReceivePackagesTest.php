@@ -192,17 +192,34 @@ class ReceivePackagesTest extends TestCase
         $this->assertSame(0, Preregistration::count());
     }
 
-    public function test_dropoff_is_cft_loose_and_needs_dimension(): void
+    public function test_dropoff_is_cft_loose_and_dimension_is_optional(): void
     {
         [$container] = $this->openContainerWithEContainer();
 
+        // Sin medidas: se guarda igual.
         $this->receive([
             'service_type' => 'SEA',
             'receive_type' => Preregistration::RECEIVE_DROPOFF,
             'tracking_external' => '',
             'intake_weight_lbs' => '30',
+        ])->assertOk()->assertJsonPath('target.type', ConsolidationService::TARGET_LOOSE);
+
+        $withoutDimension = Preregistration::where('receive_type', Preregistration::RECEIVE_DROPOFF)->firstOrFail();
+        $this->assertNull($withoutDimension->dimension);
+        $this->assertSame('CFT', $withoutDimension->service_type);
+        $this->assertSame('DROP_OFF', $withoutDimension->intake_type);
+        $this->assertSame($container->id, $withoutDimension->consolidationItem->consolidation_id);
+
+        // Con medidas mal escritas: se pide corregirlas.
+        $this->receive([
+            'service_type' => 'SEA',
+            'receive_type' => Preregistration::RECEIVE_DROPOFF,
+            'tracking_external' => '',
+            'intake_weight_lbs' => '30',
+            'dimension' => 'grande',
         ])->assertStatus(422)->assertJsonValidationErrors('dimension');
 
+        // Con medidas bien escritas: se guardan.
         $this->receive([
             'service_type' => 'SEA',
             'receive_type' => Preregistration::RECEIVE_DROPOFF,
@@ -211,10 +228,7 @@ class ReceivePackagesTest extends TestCase
             'dimension' => '20x15x10',
         ])->assertOk()->assertJsonPath('target.type', ConsolidationService::TARGET_LOOSE);
 
-        $package = Preregistration::where('receive_type', Preregistration::RECEIVE_DROPOFF)->firstOrFail();
-        $this->assertSame('CFT', $package->service_type);
-        $this->assertSame('DROP_OFF', $package->intake_type);
-        $this->assertSame($container->id, $package->consolidationItem->consolidation_id);
+        $this->assertSame('20X15X10', Preregistration::where('receive_type', Preregistration::RECEIVE_DROPOFF)->latest('id')->first()->dimension);
     }
 
     public function test_dropoff_is_not_allowed_for_air(): void

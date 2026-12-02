@@ -78,7 +78,8 @@ class ReceiveController extends Controller
                 Rule::unique('preregistrations', 'tracking_external')->whereNull('deleted_at'),
             ],
             'intake_weight_lbs' => [Rule::requiredIf($isSea), 'nullable', 'numeric', 'min:0.01', 'max:999999.99'],
-            'dimension' => [Rule::requiredIf($isDropoff), 'nullable', 'string', 'max:50'],
+            // Dropoff: las medidas son opcionales; si se escriben, deben venir bien.
+            'dimension' => ['nullable', 'string', 'max:50'],
             'photo' => ['required', 'file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
         ], [
             'service_type.*' => 'Seleccione Aéreo o Marítimo.',
@@ -88,7 +89,6 @@ class ReceiveController extends Controller
             'intake_weight_lbs.required' => 'En marítimo el peso es obligatorio.',
             'intake_weight_lbs.numeric' => 'El peso debe ser un número.',
             'intake_weight_lbs.min' => 'El peso debe ser mayor a 0.',
-            'dimension.required' => 'El Dropoff necesita la dimensión (largo x ancho x alto).',
             'photo.required' => 'Falta la foto del paquete.',
             'photo.*' => 'La foto no es válida.',
         ]);
@@ -96,7 +96,7 @@ class ReceiveController extends Controller
         if ($isDropoff && ! $isSea) {
             throw ValidationException::withMessages(['receive_type' => 'Dropoff solo se recibe en marítimo.']);
         }
-        if ($isDropoff && Preregistration::parseDimensionToInches($data['dimension']) === null) {
+        if ($isDropoff && filled($data['dimension'] ?? null) && Preregistration::parseDimensionToInches($data['dimension']) === null) {
             throw ValidationException::withMessages(['dimension' => 'Escriba la dimensión como largo x ancho x alto, por ejemplo 20x15x10.']);
         }
 
@@ -116,7 +116,7 @@ class ReceiveController extends Controller
                 'label_name' => '[PENDIENTE]',
                 'service_type' => $serviceType,
                 'intake_weight_lbs' => $data['intake_weight_lbs'] ?? null,
-                'dimension' => $isDropoff ? $data['dimension'] : null,
+                'dimension' => $isDropoff ? ($data['dimension'] ?? null) : null,
                 'status' => 'PHOTO_PENDING',
             ]);
 

@@ -89,6 +89,7 @@
 
 .rcv-field { margin-top: 0.85rem; }
 .rcv-label { display: block; margin-bottom: 0.3rem; font-size: 0.8rem; font-weight: 800; color: #475569; }
+.rcv-label-opt { font-weight: 600; color: #94A3B8; }
 .rcv-input {
     width: 100%; padding: 0.8rem 0.9rem; border: 1px solid #CBD5E1; border-radius: 0.75rem;
     font-size: 1rem; font-weight: 700; background: #fff;
@@ -249,8 +250,8 @@
                 </div>
 
                 <div class="rcv-field" id="rcvDimWrap" hidden>
-                    <label class="rcv-label" for="rcvDimension">Medidas (pulg.) largo x ancho x alto</label>
-                    <input type="text" id="rcvDimension" class="rcv-input" inputmode="decimal" autocomplete="off" placeholder="Ej. 20x15x10">
+                    <label class="rcv-label" for="rcvDimension">Medidas (pulg.) largo x ancho x alto <span class="rcv-label-opt">· opcional</span></label>
+                    <input type="text" id="rcvDimension" class="rcv-input" inputmode="decimal" autocomplete="off" placeholder="Opcional · ej. 20x15x10">
                 </div>
             </section>
 
@@ -411,7 +412,6 @@
         var list = [];
         if (state.type !== 'DROPOFF' && !String(tracking.value || '').trim()) list.push('tracking');
         if (!state.photo) list.push('foto');
-        if (state.type === 'DROPOFF' && !String(dimension.value || '').trim()) list.push('medidas');
         if (state.service === 'SEA' && !String(weight.value || '').trim()) list.push('peso');
         return list;
     }
@@ -482,7 +482,7 @@
 
         el('rcvStep1').classList.toggle('is-done', !t.missing);
         el('rcvStep2').classList.toggle('is-done', !!state.photo && (state.type === 'DROPOFF' || !!String(tracking.value || '').trim()));
-        el('rcvStep3').classList.toggle('is-done', state.type !== 'DROPOFF' || !!String(dimension.value || '').trim());
+        el('rcvStep3').classList.toggle('is-done', true);
         el('rcvStep4').classList.toggle('is-done', !!String(weight.value || '').trim());
 
         saveBtn.disabled = !!t.missing || state.saving || !!state.duplicate;
@@ -753,7 +753,7 @@
         form.append('receive_type', state.type);
         form.append('tracking_external', String(tracking.value || '').trim());
         form.append('intake_weight_lbs', String(weight.value || '').replace(',', '.').trim());
-        if (state.type === 'DROPOFF') form.append('dimension', String(dimension.value || '').trim());
+        if (state.type === 'DROPOFF' && String(dimension.value || '').trim()) form.append('dimension', String(dimension.value || '').trim());
         form.append('photo', state.photo, state.photo.name || 'paquete.jpg');
 
         state.saving = true;
