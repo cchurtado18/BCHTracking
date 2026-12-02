@@ -16,8 +16,16 @@ class Preregistration extends Model
     /** @var bool|null Cache: tabla preregistration_photos tiene columna sort_order */
     protected static ?bool $preregistrationPhotosHasSortOrder = null;
 
+    public const RECEIVE_PAQUETERIA = 'PAQUETERIA';
+
+    /** Ya no se ofrece al recibir; se conserva por registros anteriores. */
+    public const RECEIVE_CAJA_COURIER = 'CAJA_COURIER';
+
+    public const RECEIVE_DROPOFF = 'DROPOFF';
+
     protected $fillable = [
         'intake_type',
+        'receive_type',
         'tracking_external',
         'warehouse_code',
         'label_name',

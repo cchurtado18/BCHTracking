@@ -94,6 +94,15 @@
     width: min(22rem, 92vw); display: flex; flex-direction: column;
     gap: 8px; align-items: center;
 }
+.csp-overlay.csp-inline { position: absolute; inset: 0; z-index: 1; border-radius: inherit; overflow: hidden; }
+.csp-inline .csp-close,
+.csp-inline .csp-bar-bottom > :not(#cspRetryCam),
+.csp-inline .csp-prealert,
+.csp-inline .csp-read { display: none !important; }
+.csp-inline .csp-frame { left: 8%; right: 8%; top: 20%; bottom: 20%; box-shadow: 0 0 0 9999px rgba(0,0,0,0.25); }
+.csp-inline.is-photo .csp-frame { left: 5%; right: 5%; top: 10%; bottom: 10%; }
+.csp-inline .csp-bar-top { display: none; }
+.csp-inline .csp-hint { font-size: 0.8rem; }
 .csp-manual-input {
     width: 100%; padding: 0.7rem 0.85rem; border-radius: 0.6rem; border: 1px solid #94a3b8;
     font-size: 1rem; font-weight: 700; text-transform: uppercase; text-align: center;
@@ -138,91 +147,8 @@
     window.skylinkLoadHtml5Qrcode().catch(function () {});
 })();
 
-window.skylinkOpenScanPhotoCamera = function (options) {
-    options = options || {};
-    var overlay = document.getElementById('cspOverlay');
-    var readerHost = document.getElementById('cspReader');
-    var video = document.getElementById('cspVideo');
-    var hint = document.getElementById('cspHint');
-    var readEl = document.getElementById('cspRead');
-    var btnClose = document.getElementById('cspClose');
-    var btnShutter = document.getElementById('cspShutter');
-    var btnRetryCam = document.getElementById('cspRetryCam');
-    var btnManual = document.getElementById('cspManualBtn');
-    var manualWrap = document.getElementById('cspManualWrap');
-    var manualInput = document.getElementById('cspManualInput');
-    var manualOk = document.getElementById('cspManualOk');
-    var confirmRow = document.getElementById('cspConfirmRow');
-    var btnReject = document.getElementById('cspReject');
-    var prealertEl = document.getElementById('cspPrealert');
-    if (!overlay || !video) return Promise.reject(new Error('Visor no disponible'));
-    if (!overlay.hidden) return Promise.resolve();
-
-    var trackingField = options.trackingInput || document.getElementById('tracking_external');
-    var existingTracking = trackingField ? String(trackingField.value || '').replace(/\s+/g, '').trim() : '';
-    var skipScan = options.skipScan === true;
-
-    window.__cspSession = (window.__cspSession || 0) + 1;
-    var session = window.__cspSession;
-    var html5Scanner = null;
-    var stream = null;
-    var timer = null;
-    var scanTimer = null;
-    var scanning = !skipScan;
-    var photoMode = skipScan;
-    var closed = false;
-    var scanBusy = false;
-    var pendingMatch = '';
-    var matchHits = 0;
-    var cropCanvas = document.createElement('canvas');
-    var cropCtx = cropCanvas.getContext('2d', { willReadFrequently: true }) || cropCanvas.getContext('2d');
-    var fullCanvas = document.createElement('canvas');
-    var fullCtx = fullCanvas.getContext('2d', { willReadFrequently: true }) || fullCanvas.getContext('2d');
-    var padCanvas = document.createElement('canvas');
-    var padCtx = padCanvas.getContext('2d', { willReadFrequently: true }) || padCanvas.getContext('2d');
-
-    function setHint(text) {
-        if (hint) hint.textContent = text;
-    }
-    function isStale() {
-        return closed || session !== window.__cspSession;
-    }
-    function inAppBrowser() {
-        var ua = navigator.userAgent || '';
-        if (/WhatsApp|FBAN|FBAV|Instagram/i.test(ua)) return true;
-        return /iP(hone|od|ad)/.test(ua) && !/Safari\//.test(ua);
-    }
-    function cameraBlockReason() {
-        if (inAppBrowser()) {
-            return 'Ábralo en Safari, no en WhatsApp. Toque “Abrir en Safari”.';
-        }
-        if (!window.isSecureContext) {
-            return 'El iPhone no enciende la cámara en http. Use https:// (candado).';
-        }
-        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-            return 'Este navegador no permite la cámara en vivo. Ábralo en Safari.';
-        }
-        return '';
-    }
-    function cameraFailMessage(err) {
-        var blocked = cameraBlockReason();
-        if (blocked) return blocked;
-        var name = err && err.name;
-        if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-            return 'Safari bloqueó la cámara. Ajustes > Safari > Cámara: permitir, y pulse Abrir cámara.';
-        }
-        if (name === 'SecurityError' || !window.isSecureContext) {
-            return 'Abra el enlace con https://. En http el iPhone no enciende la cámara.';
-        }
-        return 'No se pudo abrir la cámara. Ábralo en Safari y pulse Abrir cámara.';
-    }
-    function showCameraFailed(err) {
-        setHint(cameraFailMessage(err));
-        if (manualWrap) manualWrap.hidden = false;
-        if (btnManual) btnManual.hidden = true;
-        if (btnRetryCam) btnRetryCam.hidden = false;
-        if (btnShutter) btnShutter.hidden = true;
-    }
+// Filtro de códigos (tracking) de la cámara en vivo.
+(function () {
     function normalize(raw) {
         return String(raw || '')
             .replace(/[\s\u0000\u001d\u001e()]/g, '')
@@ -298,15 +224,26 @@ window.skylinkOpenScanPhotoCamera = function (options) {
     function isKnownCourier(code) {
         return isUspsTracking(code) || isUpsTracking(code) || isAmazonTracking(code) || isUspsIntl(code);
     }
+    // Letras y números; también guiones, puntos, barras o guion bajo entre ellos (p. ej. FA-ZN-11-2026112703-144).
+    function alnumOnly(code) {
+        return String(code || '').replace(/[^A-Z0-9]/g, '');
+    }
     function isPlausible(code) {
-        if (!code || code.length < 8 || code.length > 64) return false;
+        if (!code || code.length > 64) return false;
         if (isUrl(code)) return false;
-        return /^[A-Z0-9]+$/.test(code);
+        if (!/^[A-Z0-9](?:[A-Z0-9\-_.\/]*[A-Z0-9])?$/.test(code)) return false;
+        return alnumOnly(code).length >= 8;
+    }
+    function hasSeparators(code) {
+        return /[\-_.\/]/.test(code);
     }
     function isCompleteTracking(code) {
         var value = trackingFromRaw(code);
         if (isPostageIndicia(normalize(code)) || isPostageIndicia(value)) return false;
         if (!isPlausible(value)) return false;
+        if (hasSeparators(value)) {
+            return /\d/.test(value) && alnumOnly(value).length >= 8;
+        }
         if (value.length < 12) return false;
         if (isKnownCourier(value)) return true;
         if (/[A-Z]/.test(value) && /\d/.test(value) && value.length <= 34) return true;
@@ -367,6 +304,187 @@ window.skylinkOpenScanPhotoCamera = function (options) {
         if (joined.length) return pickBest(joined);
         return pickBest(codes);
     }
+
+    window.skylinkCodeFilter = {
+        normalize: normalize,
+        trackingFromRaw: trackingFromRaw,
+        extractFromUrl: extractFromUrl,
+        looksLikeUspsStart: looksLikeUspsStart,
+        stripRoutingPrefix: stripRoutingPrefix,
+        extractUsps: extractUsps,
+        canonicalTracking: canonicalTracking,
+        isUrl: isUrl,
+        isPostageIndicia: isPostageIndicia,
+        isUspsTracking: isUspsTracking,
+        isUpsTracking: isUpsTracking,
+        isAmazonTracking: isAmazonTracking,
+        isUspsIntl: isUspsIntl,
+        isKnownCourier: isKnownCourier,
+        alnumOnly: alnumOnly,
+        isPlausible: isPlausible,
+        hasSeparators: hasSeparators,
+        isCompleteTracking: isCompleteTracking,
+        scoreCode: scoreCode,
+        pickBest: pickBest,
+        combineParts: combineParts
+    };
+
+    // Copia reducida y, si se pide, en gris con más contraste (funciona también en Safari, sin ctx.filter).
+    function enhancedCanvas(source, maxSide, contrast) {
+        var w = source.width || source.videoWidth;
+        var h = source.height || source.videoHeight;
+        if (!w || !h) return null;
+        var scale = Math.min(1, maxSide / Math.max(w, h));
+        var c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(w * scale));
+        c.height = Math.max(1, Math.round(h * scale));
+        var ctx = c.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(source, 0, 0, c.width, c.height);
+        if (contrast) {
+            var img = ctx.getImageData(0, 0, c.width, c.height);
+            var d = img.data;
+            for (var i = 0; i < d.length; i += 4) {
+                var l = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+                l = (l - 128) * contrast + 128;
+                l = l < 0 ? 0 : (l > 255 ? 255 : l);
+                d[i] = d[i + 1] = d[i + 2] = l;
+            }
+            ctx.putImageData(img, 0, 0);
+        }
+        return c;
+    }
+    window.skylinkEnhancedCanvas = enhancedCanvas;
+
+})();
+
+window.skylinkOpenScanPhotoCamera = function (options) {
+    options = options || {};
+    var overlay = document.getElementById('cspOverlay');
+    var readerHost = document.getElementById('cspReader');
+    var video = document.getElementById('cspVideo');
+    var hint = document.getElementById('cspHint');
+    var readEl = document.getElementById('cspRead');
+    var btnClose = document.getElementById('cspClose');
+    var btnShutter = document.getElementById('cspShutter');
+    var btnRetryCam = document.getElementById('cspRetryCam');
+    var btnManual = document.getElementById('cspManualBtn');
+    var manualWrap = document.getElementById('cspManualWrap');
+    var manualInput = document.getElementById('cspManualInput');
+    var manualOk = document.getElementById('cspManualOk');
+    var confirmRow = document.getElementById('cspConfirmRow');
+    var btnReject = document.getElementById('cspReject');
+    var prealertEl = document.getElementById('cspPrealert');
+    if (!overlay || !video) return Promise.reject(new Error('Visor no disponible'));
+    var inlineHost = options.inlineHost || null;
+    if (inlineHost && overlay.parentNode !== inlineHost) inlineHost.appendChild(overlay);
+    overlay.classList.toggle('csp-inline', !!inlineHost);
+    if (!overlay.hidden) return Promise.resolve();
+
+    var trackingField = options.trackingInput || document.getElementById('tracking_external');
+    var existingTracking = trackingField ? String(trackingField.value || '').replace(/\s+/g, '').trim() : '';
+    var skipScan = options.skipScan === true;
+
+    window.__cspSession = (window.__cspSession || 0) + 1;
+    var session = window.__cspSession;
+    var html5Scanner = null;
+    var stream = null;
+    var timer = null;
+    var scanTimer = null;
+    var scanning = !skipScan;
+    var photoMode = skipScan;
+    var closed = false;
+    var scanBusy = false;
+    var pendingMatch = '';
+    var matchHits = 0;
+    var cropCanvas = document.createElement('canvas');
+    var cropCtx = cropCanvas.getContext('2d', { willReadFrequently: true }) || cropCanvas.getContext('2d');
+    var fullCanvas = document.createElement('canvas');
+    var fullCtx = fullCanvas.getContext('2d', { willReadFrequently: true }) || fullCanvas.getContext('2d');
+    var padCanvas = document.createElement('canvas');
+    var padCtx = padCanvas.getContext('2d', { willReadFrequently: true }) || padCanvas.getContext('2d');
+    var lastCode = '';
+
+    function setHint(text) {
+        if (hint) hint.textContent = text;
+    }
+    function isStale() {
+        return closed || session !== window.__cspSession;
+    }
+    function inAppBrowser() {
+        var ua = navigator.userAgent || '';
+        if (/WhatsApp|FBAN|FBAV|Instagram/i.test(ua)) return true;
+        return /iP(hone|od|ad)/.test(ua) && !/Safari\//.test(ua);
+    }
+    function cameraBlockReason() {
+        if (inAppBrowser()) {
+            return 'Ábralo en Safari, no en WhatsApp. Toque “Abrir en Safari”.';
+        }
+        if (!window.isSecureContext) {
+            return /iP(hone|od|ad)/.test(navigator.userAgent || '')
+                ? 'El iPhone no enciende la cámara en http. Use https:// (candado).'
+                : 'El navegador solo enciende la cámara si la página abre con https:// (candado).';
+        }
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            return 'Este navegador no permite la cámara en vivo. Ábralo en Safari.';
+        }
+        return '';
+    }
+    function cameraFailMessage(err) {
+        var blocked = cameraBlockReason();
+        if (blocked) return blocked;
+        var name = err && err.name;
+        var isIos = /iP(hone|od|ad)/.test(navigator.userAgent || '');
+        if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+            return isIos
+                ? 'Safari bloqueó la cámara. Ajustes > Safari > Cámara: permitir, y pulse Abrir cámara.'
+                : 'El navegador bloqueó la cámara. Permítala en el ícono junto a la dirección de la página y pulse Abrir cámara.';
+        }
+        if (!isIos && (name === 'NotFoundError' || name === 'DevicesNotFoundError' || name === 'OverconstrainedError')) {
+            return 'Este equipo no tiene cámara disponible.';
+        }
+        if (name === 'SecurityError' || !window.isSecureContext) {
+            return 'Abra el enlace con https://. En http el iPhone no enciende la cámara.';
+        }
+        return /iP(hone|od|ad)/.test(navigator.userAgent || '')
+            ? 'No se pudo abrir la cámara. Ábralo en Safari y pulse Abrir cámara.'
+            : 'No se pudo abrir la cámara. Pulse Abrir cámara para intentar otra vez.';
+    }
+    function notifyCamera(stateName, message) {
+        if (typeof options.onCameraState === 'function') {
+            try { options.onCameraState(stateName, message || ''); } catch (e) {}
+        }
+    }
+    function showCameraFailed(err) {
+        var failMessage = cameraFailMessage(err);
+        setHint(failMessage);
+        notifyCamera('failed', failMessage);
+        if (manualWrap) manualWrap.hidden = false;
+        if (btnManual) btnManual.hidden = true;
+        if (btnRetryCam) btnRetryCam.hidden = false;
+        if (btnShutter) btnShutter.hidden = true;
+    }
+    var codeFilter = window.skylinkCodeFilter;
+    var normalize = codeFilter.normalize;
+    var trackingFromRaw = codeFilter.trackingFromRaw;
+    var extractFromUrl = codeFilter.extractFromUrl;
+    var looksLikeUspsStart = codeFilter.looksLikeUspsStart;
+    var stripRoutingPrefix = codeFilter.stripRoutingPrefix;
+    var extractUsps = codeFilter.extractUsps;
+    var canonicalTracking = codeFilter.canonicalTracking;
+    var isUrl = codeFilter.isUrl;
+    var isPostageIndicia = codeFilter.isPostageIndicia;
+    var isUspsTracking = codeFilter.isUspsTracking;
+    var isUpsTracking = codeFilter.isUpsTracking;
+    var isAmazonTracking = codeFilter.isAmazonTracking;
+    var isUspsIntl = codeFilter.isUspsIntl;
+    var isKnownCourier = codeFilter.isKnownCourier;
+    var alnumOnly = codeFilter.alnumOnly;
+    var isPlausible = codeFilter.isPlausible;
+    var hasSeparators = codeFilter.hasSeparators;
+    var isCompleteTracking = codeFilter.isCompleteTracking;
+    var scoreCode = codeFilter.scoreCode;
+    var pickBest = codeFilter.pickBest;
+    var combineParts = codeFilter.combineParts;
     function textFromDecode(res) {
         if (!res) return '';
         if (typeof res === 'string') return res;
@@ -411,6 +529,7 @@ window.skylinkOpenScanPhotoCamera = function (options) {
         if (readEl) { readEl.hidden = true; readEl.textContent = ''; }
         showOverlayPrealert(null);
         setHint('Apunte el código de barras o el QR del tracking');
+        setZoom(true);
         startScanLoop();
     }
 
@@ -418,6 +537,8 @@ window.skylinkOpenScanPhotoCamera = function (options) {
         photoMode = true;
         scanning = false;
         pauseScanner();
+        // La foto del paquete se toma sin zoom para que salga completo.
+        setZoom(false);
         overlay.classList.add('is-photo');
         if (confirmRow) confirmRow.hidden = skipScan;
         if (btnManual) btnManual.hidden = true;
@@ -429,6 +550,24 @@ window.skylinkOpenScanPhotoCamera = function (options) {
         }
         if (btnRetryCam) btnRetryCam.hidden = true;
         setHint('Tome la foto del paquete');
+        if (inlineHost) {
+            if (btnShutter) btnShutter.hidden = true;
+            if (confirmRow) confirmRow.hidden = true;
+            setHint('Tracking leído. Toque “Tomar foto”');
+        }
+    }
+
+    function snapPhoto(code) {
+        return captureFrame().then(function (file) {
+            if (!window.skylinkCompressImage) return file;
+            return window.skylinkCompressImage(file).catch(function () { return file; });
+        }).then(function (file) {
+            if (isStale()) return;
+            if (typeof options.onCapture === 'function') options.onCapture(code, file);
+        }).catch(function (err) {
+            if (isStale()) return;
+            setHint(err.message || 'No se pudo tomar la foto');
+        });
     }
 
     function showOverlayPrealert(data) {
@@ -467,6 +606,7 @@ window.skylinkOpenScanPhotoCamera = function (options) {
                 }
             });
         }
+        lastCode = code;
         enterPhotoMode();
     }
 
@@ -548,7 +688,10 @@ window.skylinkOpenScanPhotoCamera = function (options) {
         var lib = window.__Html5QrcodeLibrary__ || window;
         if (!lib.Html5QrcodeSupportedFormats) return null;
         var F = lib.Html5QrcodeSupportedFormats;
-        return [F.CODE_128, F.QR_CODE, F.DATA_MATRIX, F.CODE_39, F.PDF_417, F.ITF, F.CODE_93].filter(function (v) {
+        return [
+            F.QR_CODE, F.CODE_128, F.DATA_MATRIX, F.PDF_417, F.AZTEC, F.CODE_39, F.CODE_93, F.ITF,
+            F.CODABAR, F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.UPC_EAN_EXTENSION, F.RSS_14, F.RSS_EXPANDED, F.MAXICODE
+        ].filter(function (v) {
             return typeof v === 'number';
         });
     }
@@ -647,9 +790,8 @@ window.skylinkOpenScanPhotoCamera = function (options) {
             nativeDetect.detectors = [];
             var formatSets = [
                 ['qr_code'],
-                ['qr_code', 'data_matrix', 'pdf417'],
-                ['code_128', 'code_39'],
-                ['code_128']
+                ['qr_code', 'data_matrix', 'pdf417', 'aztec'],
+                ['code_128', 'code_39', 'code_93', 'itf', 'codabar', 'ean_13', 'ean_8', 'upc_a', 'upc_e']
             ];
             for (var i = 0; i < formatSets.length; i++) {
                 try { nativeDetect.detectors.push(new BarcodeDetector({ formats: formatSets[i] })); } catch (e) {}
@@ -706,6 +848,10 @@ window.skylinkOpenScanPhotoCamera = function (options) {
                 tasks.push(decodeCanvas(full));
                 tasks.push(nativeDetect(full));
             }
+            // Códigos pequeños o con poco contraste (p. ej. QR de etiquetas Temu): copia reducida en gris.
+            if (tick % 3 === 1 && window.skylinkEnhancedCanvas) {
+                tasks.push(decodeCanvas(window.skylinkEnhancedCanvas(video, 900, 1.8)));
+            }
             Promise.all(tasks).then(function (results) {
                 if (!scanning || isStale()) return;
                 var values = [];
@@ -714,6 +860,9 @@ window.skylinkOpenScanPhotoCamera = function (options) {
                     if (Array.isArray(item)) values = values.concat(item);
                     else if (item) values.push(item);
                 }
+                scanDebug.ticks += 1;
+                if (values.length) scanDebug.last = values.join(' | ').slice(0, 120);
+                renderScanDebug();
                 if (values.length) consider(values);
             }).catch(function () {}).finally(function () {
                 scanBusy = false;
@@ -721,6 +870,38 @@ window.skylinkOpenScanPhotoCamera = function (options) {
             });
         }
         timer = setTimeout(pump, 50);
+    }
+
+    // Zoom al escanear: el teléfono se sostiene más lejos y enfoca (de cerca los iPhone Pro no enfocan un QR pequeño).
+    var SCAN_ZOOM = 2;
+    function setZoom(forScan) {
+        try {
+            var track = stream && stream.getVideoTracks()[0];
+            if (!track || typeof track.getCapabilities !== 'function') return;
+            var caps = track.getCapabilities() || {};
+            if (!caps.zoom || typeof caps.zoom.max !== 'number') return;
+            var min = typeof caps.zoom.min === 'number' ? caps.zoom.min : 1;
+            var level = forScan ? Math.min(SCAN_ZOOM, caps.zoom.max) : Math.max(1, min);
+            track.applyConstraints({ advanced: [{ zoom: level }] }).catch(function () {});
+            scanDebug.zoom = level;
+        } catch (e) {}
+    }
+
+    // Diagnóstico: abrir la página con ?scandebug=1 muestra qué lee la cámara.
+    var scanDebug = { on: /[?&]scandebug=1/.test(location.search), ticks: 0, last: '', zoom: '-' };
+    function renderScanDebug() {
+        if (!scanDebug.on || !overlay) return;
+        var box = document.getElementById('cspDebug');
+        if (!box) {
+            box = document.createElement('div');
+            box.id = 'cspDebug';
+            box.style.cssText = 'position:absolute;left:4px;bottom:4px;z-index:9;max-width:96%;padding:3px 6px;border-radius:6px;background:rgba(0,0,0,.7);color:#7CFC00;font:11px/1.3 monospace;word-break:break-all;pointer-events:none';
+            overlay.appendChild(box);
+        }
+        var vw = video ? video.videoWidth : 0;
+        var vh = video ? video.videoHeight : 0;
+        box.textContent = vw + 'x' + vh + ' · zoom ' + scanDebug.zoom + ' · intentos ' + scanDebug.ticks
+            + ' · nativo ' + (window.BarcodeDetector ? 'sí' : 'no') + ' · leído: ' + (scanDebug.last || '—');
     }
 
     function attachStream(media) {
@@ -738,6 +919,8 @@ window.skylinkOpenScanPhotoCamera = function (options) {
                     track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(function () {});
                 }
             } catch (e) {}
+            setZoom(!photoMode && !skipScan);
+            renderScanDebug();
         });
     }
 
@@ -801,7 +984,7 @@ window.skylinkOpenScanPhotoCamera = function (options) {
         manualInput.hidden = false;
     }
     if (readerHost) readerHost.innerHTML = '';
-    document.body.style.overflow = 'hidden';
+    if (!inlineHost) document.body.style.overflow = 'hidden';
 
     btnClose.onclick = function () { close(); };
     if (btnReject) {
@@ -830,6 +1013,7 @@ window.skylinkOpenScanPhotoCamera = function (options) {
             setHint('Abriendo cámara…');
             startLiveCamera().then(function () {
                 if (isStale()) return;
+                notifyCamera('live');
                 if (skipScan) {
                     setHint('Tracking listo. Tome la foto del paquete');
                     enterPhotoMode();
@@ -868,6 +1052,26 @@ window.skylinkOpenScanPhotoCamera = function (options) {
         }
     };
 
+    window.skylinkScanPhotoController = {
+        resume: function () {
+            if (isStale()) return;
+            lastCode = '';
+            resumeScanner();
+        },
+        snap: function () { return isStale() ? Promise.resolve() : snapPhoto(lastCode); },
+        useTracking: function (raw) {
+            if (isStale()) return false;
+            var code = canonicalTracking(raw);
+            if (!isPlausible(code)) return false;
+            pauseScanner();
+            applyTracking(code);
+            return true;
+        },
+        close: function () { close(); },
+        isOpen: function () { return !isStale(); },
+        isLive: function () { return !isStale() && !!(video && video.videoWidth); }
+    };
+
     var cameraStart = startLiveCamera();
 
     return window.skylinkLoadHtml5Qrcode().catch(function () {}).then(function () {
@@ -876,6 +1080,7 @@ window.skylinkOpenScanPhotoCamera = function (options) {
         return cameraStart;
     }).then(function () {
         if (isStale()) return;
+        notifyCamera('live');
         if (skipScan) {
             setHint('Tracking listo. Tome la foto del paquete');
             enterPhotoMode();

@@ -53,7 +53,7 @@ class PreregistrationController extends Controller
             return redirect()->route('preregistrations.index');
         }
 
-        $filterKeys = ['search', 'service_type', 'intake_type', 'status', 'agency_id', 'date_from', 'date_to', 'consolidation'];
+        $filterKeys = ['search', 'service_type', 'intake_type', 'status', 'agency_id', 'date_from', 'date_to', 'consolidation', 'no_client', 'route'];
         $stateKeys = array_merge($filterKeys, ['page']);
         if (! $request->hasAny($stateKeys) && session()->has('preregistrations_index_filters')) {
             return redirect()->route('preregistrations.index', session('preregistrations_index_filters'));
@@ -70,7 +70,7 @@ class PreregistrationController extends Controller
             session(['preregistrations_index_filters' => $state]);
         }
 
-        $query = Preregistration::with(['photos', 'agency.parent']);
+        $query = Preregistration::with(['photos', 'agency.parent', 'consolidationItem.consolidation']);
 
         if ($request->filled('service_type')) {
             $query->where('service_type', $request->service_type);
@@ -84,6 +84,10 @@ class PreregistrationController extends Controller
         if ($request->filled('agency_id') && (int) $request->agency_id > 0) {
             $query->where('agency_id', (int) $request->agency_id);
         }
+        if ($request->boolean('no_client')) {
+            $query->whereNull('agency_id');
+        }
+        $this->applyRouteFilter($query, $request->input('route'));
         if ($request->filled('search')) {
             $search = $request->search;
             $query->where(function ($q) use ($search) {
@@ -121,6 +125,10 @@ class PreregistrationController extends Controller
         if ($request->filled('agency_id') && (int) $request->agency_id > 0) {
             $statsQuery->where('agency_id', (int) $request->agency_id);
         }
+        if ($request->boolean('no_client')) {
+            $statsQuery->whereNull('agency_id');
+        }
+        $this->applyRouteFilter($statsQuery, $request->input('route'));
         if ($request->filled('search')) {
             $search = $request->search;
             $statsQuery->where(function ($q) use ($search) {
@@ -582,6 +590,16 @@ class PreregistrationController extends Controller
             \Log::error('Preregistration storeMultiBultoDropoff failed', ['exception' => $e->getMessage(), 'trace' => $e->getTraceAsString()]);
 
             return $this->storeError($request, 'No se pudo guardar los bultos. '.$e->getMessage());
+        }
+    }
+
+    private function applyRouteFilter($query, mixed $route): void
+    {
+        $route = strtoupper((string) $route);
+        if ($route === \App\Support\ServiceType::SEA) {
+            $query->whereIn('service_type', [\App\Support\ServiceType::SEA, \App\Support\ServiceType::CFT]);
+        } elseif ($route === \App\Support\ServiceType::AIR) {
+            $query->where('service_type', \App\Support\ServiceType::AIR);
         }
     }
 

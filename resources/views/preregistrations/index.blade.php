@@ -436,6 +436,43 @@
 @media (max-width: 480px) {
     .preregs-stats { grid-template-columns: 1fr; }
 }
+.preregs-mobile { display: none; }
+@media (max-width: 767px) {
+    .preregs-page .preregs-stats,
+    .preregs-page .preregs-filters,
+    .preregs-page .preregs-toolbar,
+    .preregs-page .preregs-table-wrap { display: none; }
+    .preregs-mobile { display: block; margin-bottom: 0.75rem; }
+}
+.pm-search { display: flex; gap: 0.4rem; }
+.pm-search input {
+    flex: 1; min-width: 0; padding: 0.75rem 0.9rem; border: 1px solid #CBD5E1; border-radius: 0.8rem;
+    font-size: 1rem; background: #fff;
+}
+.pm-search button { padding: 0 1rem; border: 0; border-radius: 0.8rem; background: #0A2D6F; color: #fff; font-weight: 800; }
+.pm-chips { display: flex; gap: 0.4rem; margin: 0.65rem 0; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.pm-chip {
+    flex: 0 0 auto; padding: 0.45rem 0.85rem; border: 1.5px solid #CBD5E1; border-radius: 999px;
+    background: #fff; color: #334155; font-weight: 800; font-size: 0.85rem; text-decoration: none;
+}
+.pm-chip.is-active { border-color: #0A2D6F; background: #0A2D6F; color: #fff; }
+.pm-count { margin: 0 0 0.5rem; color: #64748B; font-size: 0.82rem; font-weight: 700; }
+.pm-list { display: flex; flex-direction: column; gap: 0.55rem; }
+.pm-card {
+    display: flex; gap: 0.75rem; padding: 0.7rem; border: 1px solid #E2E8F0; border-radius: 0.9rem;
+    background: #fff; color: inherit; text-decoration: none;
+}
+.pm-photo { flex: 0 0 4rem; height: 4rem; border-radius: 0.6rem; background: #F1F5F9; object-fit: cover; display: flex; align-items: center; justify-content: center; color: #94A3B8; font-size: 0.7rem; font-weight: 700; }
+.pm-body { flex: 1; min-width: 0; }
+.pm-tracking { margin: 0; font-family: ui-monospace, monospace; font-weight: 800; font-size: 0.88rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pm-client { margin: 0.15rem 0 0; font-size: 0.85rem; font-weight: 700; color: #334155; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pm-client--none { color: #B91C1C; }
+.pm-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; margin-top: 0.35rem; font-size: 0.78rem; color: #64748B; font-weight: 700; }
+.pm-tag { display: inline-flex; padding: 0.12rem 0.5rem; border-radius: 999px; color: #fff; background: #94A3B8; font-size: 0.7rem; font-weight: 800; }
+.pm-tag--air { background: #1D4ED8; }
+.pm-tag--econtainer { background: #15803D; }
+.pm-tag--loose { background: #C2410C; }
+.pm-empty { padding: 1.25rem; border: 1px dashed #CBD5E1; border-radius: 0.9rem; text-align: center; color: #64748B; }
 </style>
 @endpush
 
@@ -449,8 +486,7 @@
             <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7.5 6h9m-9 4.5h9m-9 4.5h5.25M5.25 3.75h13.5A1.5 1.5 0 0 1 20.25 5.25v13.5a1.5 1.5 0 0 1-1.5 1.5H5.25a1.5 1.5 0 0 1-1.5-1.5V5.25a1.5 1.5 0 0 1 1.5-1.5Z"/></svg>
         </x-slot:icon>
         <x-slot:actions>
-            <a href="{{ route('preregistrations.quick-courier') }}" class="mb-btn mb-btn-secondary">Captura rápida Courier</a>
-            <a href="{{ route('preregistrations.tracking-photo') }}" class="mb-btn mb-btn-secondary">Captura tracking + foto</a>
+            <a href="{{ route('receive.index') }}" class="mb-btn mb-btn-secondary">Recibir paquetes</a>
             <a href="{{ route('preregistrations.create') }}" class="mb-btn mb-btn-primary">
                 <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/></svg>
                 Nuevo preregistro
@@ -602,6 +638,72 @@
     <div class="preregs-toolbar">
         <div class="preregs-toolbar-left">
             <span class="preregs-count">{{ $preregistrations->total() }} {{ $preregistrations->total() === 1 ? 'registro' : 'registros' }}</span>
+        </div>
+    </div>
+
+    @php
+        $pmQuery = collect(request()->query())->except(['page', 'clear_filters'])->all();
+        $pmToday = now($preregsDisplayTz)->toDateString();
+        $pmIsToday = request('date_from') === $pmToday && request('date_to') === $pmToday;
+        $pmToggle = function (array $set, bool $active) use ($pmQuery) {
+            $query = $active ? \Illuminate\Support\Arr::except($pmQuery, array_keys($set)) : array_merge($pmQuery, $set);
+
+            return route('preregistrations.index', $query ?: ['search' => '']);
+        };
+        $pmChips = [
+            ['label' => 'Hoy', 'set' => ['date_from' => $pmToday, 'date_to' => $pmToday], 'active' => $pmIsToday],
+            ['label' => 'Aéreo', 'set' => ['route' => 'AIR'], 'active' => strtoupper((string) request('route')) === 'AIR'],
+            ['label' => 'Marítimo', 'set' => ['route' => 'SEA'], 'active' => strtoupper((string) request('route')) === 'SEA'],
+            ['label' => 'Sin cliente', 'set' => ['no_client' => '1'], 'active' => request()->boolean('no_client')],
+        ];
+    @endphp
+    <div class="preregs-mobile">
+        <form method="GET" action="{{ route('preregistrations.index') }}" class="pm-search">
+            @foreach(\Illuminate\Support\Arr::except($pmQuery, ['search']) as $key => $value)
+                @if(is_scalar($value))<input type="hidden" name="{{ $key }}" value="{{ $value }}">@endif
+            @endforeach
+            <input type="search" name="search" value="{{ request('search') }}" placeholder="Buscar tracking, código o nombre" aria-label="Buscar">
+            <button type="submit">Buscar</button>
+        </form>
+        <div class="pm-chips">
+            @foreach($pmChips as $chip)
+                <a href="{{ $pmToggle($chip['set'], $chip['active']) }}" class="pm-chip {{ $chip['active'] ? 'is-active' : '' }}">{{ $chip['label'] }}</a>
+            @endforeach
+        </div>
+        <p class="pm-count">{{ $preregistrations->total() }} {{ $preregistrations->total() === 1 ? 'paquete' : 'paquetes' }}</p>
+        <div class="pm-list">
+            @forelse($preregistrations as $preregistration)
+                @php
+                    $pmPhoto = $preregistration->photos->first();
+                    $pmTarget = $preregistration->consolidationItem?->consolidation;
+                    $pmTagClass = ! $pmTarget ? '' : ($pmTarget->isEContainer() ? 'pm-tag--econtainer' : ($pmTarget->isContainer() ? 'pm-tag--loose' : 'pm-tag--air'));
+                    $pmName = $preregistration->label_name && $preregistration->label_name !== '[PENDIENTE]' ? $preregistration->label_name : null;
+                @endphp
+                <a href="{{ route('preregistrations.show', $preregistration->id) }}" class="pm-card">
+                    @if($pmPhoto)
+                        <img src="{{ asset('storage/'.$pmPhoto->path) }}" alt="" class="pm-photo" loading="lazy">
+                    @else
+                        <span class="pm-photo">Sin foto</span>
+                    @endif
+                    <span class="pm-body">
+                        <p class="pm-tracking">{{ $preregistration->tracking_external ?: ($preregistration->warehouse_code ?: '—') }}</p>
+                        @if($preregistration->agency)
+                            <p class="pm-client">{{ $preregistration->agency->listingAccountLabel() }}{{ $pmName ? ' · '.$pmName : '' }}</p>
+                        @else
+                            <p class="pm-client pm-client--none">Sin cliente{{ $pmName ? ' · '.$pmName : '' }}</p>
+                        @endif
+                        <span class="pm-meta">
+                            <span>{{ $preregistration->intake_weight_lbs !== null ? number_format((float) $preregistration->intake_weight_lbs, 2).' lb' : 'Sin peso' }}</span>
+                            <span>· {{ $preregistration->created_at?->timezone($preregsDisplayTz)->format('d/m g:i a') }}</span>
+                            @if($pmTarget)
+                                <span class="pm-tag {{ $pmTagClass }}">{{ $pmTarget->isChild() ? $pmTarget->displayName() : $pmTarget->code }}</span>
+                            @endif
+                        </span>
+                    </span>
+                </a>
+            @empty
+                <p class="pm-empty">No hay paquetes con estos filtros.</p>
+            @endforelse
         </div>
     </div>
 

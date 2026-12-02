@@ -16,9 +16,15 @@ class ConsolidationService
     {
     }
 
+    public const TARGET_AIR_SACK = 'AIR_SACK';
+
+    public const TARGET_E_CONTAINER = 'E_CONTAINER';
+
+    public const TARGET_LOOSE = 'LOOSE';
+
     /**
-     * Mete un paquete aéreo de captura rápida en el saco aéreo abierto más reciente
-     * (manual o automático, nunca uno de una sola caja), o crea uno automático si no hay.
+     * Mete un paquete aéreo de captura rápida en el saco aéreo marcado como abierto.
+     * Sin saco abierto el paquete queda sin saco (los sacos se abren a mano).
      */
     public function addToOpenAirSack(Preregistration $package): ?Consolidation
     {
@@ -29,34 +35,391 @@ class ConsolidationService
             return null;
         }
 
-        return Cache::lock('auto-air-sack', 10)->block(5, function () use ($package) {
-            return DB::transaction(function () use ($package) {
-                $sack = Consolidation::query()
-                    ->where('service_type', ServiceType::AIR)
-                    ->where('status', 'OPEN')
-                    ->where('is_single', false)
-                    ->orderByDesc('id')
-                    ->lockForUpdate()
-                    ->first();
+        return $this->withReceivingLock(function () use ($package) {
+            $sack = $this->receivingAirSack(true);
+            if (! $sack) {
+                return null;
+            }
 
-                if (! $sack) {
-                    $sack = Consolidation::create([
-                        'code' => $this->generateCode(ServiceType::AIR),
-                        'service_type' => ServiceType::AIR,
-                        'status' => 'OPEN',
-                        'is_auto' => true,
-                        'notes' => 'Saco aéreo automático',
-                    ]);
-                }
+            ConsolidationItem::create([
+                'consolidation_id' => $sack->id,
+                'preregistration_id' => $package->id,
+            ]);
 
-                ConsolidationItem::create([
-                    'consolidation_id' => $sack->id,
-                    'preregistration_id' => $package->id,
-                ]);
-
-                return $sack;
-            });
+            return $sack;
         });
+    }
+
+    /**
+     * @template T
+     *
+     * @param  callable(): T  $callback
+     * @return T
+     */
+    public function withReceivingLock(callable $callback): mixed
+    {
+        return Cache::lock('receiving-virtuals', 10)->block(5, fn () => DB::transaction($callback));
+    }
+
+    /**
+     * Saco aéreo que recibe: el abierto (solo hay uno). Si quedaran varios de antes, gana el marcado y luego el más nuevo.
+     */
+    public function receivingAirSack(bool $lock = false): ?Consolidation
+    {
+        return Consolidation::query()
+            ->where('service_type', ServiceType::AIR)
+            ->where('kind', Consolidation::KIND_SACK)
+            ->whereNull('parent_id')
+            ->where('status', 'OPEN')
+            ->where('is_single', false)
+            ->when($lock, fn ($q) => $q->lockForUpdate())
+            ->orderByDesc('is_receiving')
+            ->orderByDesc('id')
+            ->first();
+    }
+
+    /**
+     * Saco aéreo o contenedor marítimo abierto (no unitario). Solo puede haber uno de cada uno.
+     */
+    public function openPrimaryFor(string $serviceType): ?Consolidation
+    {
+        $query = Consolidation::query()
+            ->whereNull('parent_id')
+            ->where('status', 'OPEN')
+            ->where('is_single', false);
+
+        if (ServiceType::route($serviceType) === ServiceType::SEA) {
+            $query->where('kind', Consolidation::KIND_CONTAINER);
+        } else {
+            $query->where('kind', Consolidation::KIND_SACK)->where('service_type', ServiceType::AIR);
+        }
+
+        return $query->orderByDesc('id')->first();
+    }
+
+    public function assertCanOpenPrimary(string $serviceType): void
+    {
+        $open = $this->openPrimaryFor($serviceType);
+        if ($open) {
+            $noun = ServiceType::route($serviceType) === ServiceType::SEA ? 'contenedor marítimo' : 'saco aéreo';
+            throw new \RuntimeException('Ya hay un '.$noun.' abierto: '.$open->code.'. Ciérrelo antes de abrir otro.');
+        }
+    }
+
+    /**
+     * Abre a mano un saco aéreo o contenedor marítimo (puede quedar vacío).
+     * Solo uno abierto a la vez; el nuevo queda abierto para recibir.
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    public function openPrimary(string $serviceType, array $attributes = []): Consolidation
+    {
+        $serviceType = ServiceType::route($serviceType) === ServiceType::SEA ? ServiceType::SEA : ServiceType::AIR;
+
+        return $this->withReceivingLock(function () use ($serviceType, $attributes) {
+            $this->assertCanOpenPrimary($serviceType);
+
+            return Consolidation::create(array_merge(
+                array_intersect_key($attributes, array_flip(['transport_number', 'notes'])),
+                [
+                    'code' => $this->generateCode($serviceType),
+                    'service_type' => $serviceType,
+                    'status' => 'OPEN',
+                    'is_receiving' => true,
+                ]
+            ));
+        });
+    }
+
+    /**
+     * Contenedor marítimo que recibe: el abierto (solo hay uno).
+     */
+    public function receivingContainer(bool $lock = false): ?Consolidation
+    {
+        return Consolidation::query()
+            ->where('kind', Consolidation::KIND_CONTAINER)
+            ->where('status', 'OPEN')
+            ->where('is_single', false)
+            ->when($lock, fn ($q) => $q->lockForUpdate())
+            ->orderByDesc('is_receiving')
+            ->orderByDesc('id')
+            ->first();
+    }
+
+    public function receivingEContainer(?Consolidation $container, bool $lock = false): ?Consolidation
+    {
+        if (! $container) {
+            return null;
+        }
+
+        return Consolidation::query()
+            ->where('parent_id', $container->id)
+            ->where('kind', Consolidation::KIND_E_CONTAINER)
+            ->where('status', 'OPEN')
+            ->where('is_receiving', true)
+            ->when($lock, fn ($q) => $q->lockForUpdate())
+            ->orderByDesc('id')
+            ->first();
+    }
+
+    /**
+     * Destino de un paquete recibido según servicio y tipo de registro.
+     *
+     * @return array{target: ?Consolidation, type: string, container: ?Consolidation, error: ?string}
+     */
+    public function resolveReceiveTarget(string $route, string $receiveType, bool $lock = false): array
+    {
+        if ($route === ServiceType::AIR) {
+            $sack = $this->receivingAirSack($lock);
+
+            return [
+                'target' => $sack,
+                'type' => self::TARGET_AIR_SACK,
+                'container' => null,
+                'error' => $sack ? null : 'No hay saco aéreo abierto.',
+            ];
+        }
+
+        $container = $this->receivingContainer($lock);
+        if (! $container) {
+            return [
+                'target' => null,
+                'type' => $receiveType === Preregistration::RECEIVE_PAQUETERIA ? self::TARGET_E_CONTAINER : self::TARGET_LOOSE,
+                'container' => null,
+                'error' => 'No hay contenedor marítimo abierto.',
+            ];
+        }
+
+        if ($receiveType === Preregistration::RECEIVE_PAQUETERIA) {
+            $eContainer = $this->receivingEContainer($container, $lock);
+
+            return [
+                'target' => $eContainer,
+                'type' => self::TARGET_E_CONTAINER,
+                'container' => $container,
+                'error' => $eContainer ? null : $container->code.' no tiene E-container abierto.',
+            ];
+        }
+
+        return [
+            'target' => $container,
+            'type' => self::TARGET_LOOSE,
+            'container' => $container,
+            'error' => null,
+        ];
+    }
+
+    /**
+     * Marca un virtual como el abierto para recibir y desmarca el anterior del mismo tipo.
+     */
+    public function markReceiving(Consolidation $consolidation): void
+    {
+        if ($consolidation->status !== 'OPEN') {
+            throw new \RuntimeException('Solo se puede marcar como abierto un '.$consolidation->unitNoun().' que no esté cerrado ni enviado.');
+        }
+        if ($consolidation->is_single) {
+            throw new \RuntimeException('Un '.$consolidation->unitNoun().' de una sola caja no puede ser el abierto para recibir.');
+        }
+        if ($consolidation->isChild() && ! $consolidation->isEContainer()) {
+            throw new \RuntimeException('Solo los E-containers de un contenedor reciben paquetes automáticamente.');
+        }
+
+        $this->withReceivingLock(function () use ($consolidation) {
+            $this->receivingScope($consolidation)
+                ->where('id', '!=', $consolidation->id)
+                ->update(['is_receiving' => false]);
+
+            $consolidation->update(['is_receiving' => true]);
+        });
+    }
+
+    /**
+     * Cierra el virtual (ya no recibe) y crea el siguiente número abierto.
+     */
+    public function closeAndOpenNext(Consolidation $consolidation): Consolidation
+    {
+        if ($consolidation->status !== 'OPEN') {
+            throw new \RuntimeException('Este '.$consolidation->unitNoun().' ya está cerrado o enviado.');
+        }
+        if ($consolidation->isChild() && ! $consolidation->isEContainer()) {
+            throw new \RuntimeException('Los sacos dentro de un contenedor se cierran con el contenedor.');
+        }
+        if ($consolidation->isContainer()) {
+            throw new \RuntimeException('El contenedor se cierra al enviarlo.');
+        }
+
+        return $this->withReceivingLock(function () use ($consolidation) {
+            $wasReceiving = $consolidation->is_receiving;
+            $consolidation->update(['status' => 'CLOSED', 'is_receiving' => false]);
+
+            if ($consolidation->isEContainer()) {
+                return $this->createChildRecord($consolidation->parent, Consolidation::KIND_E_CONTAINER, $wasReceiving);
+            }
+
+            $next = Consolidation::create([
+                'code' => $this->generateCode($consolidation->service_type, $consolidation->kind),
+                'service_type' => $consolidation->service_type,
+                'kind' => $consolidation->kind,
+                'status' => 'OPEN',
+                'is_receiving' => $wasReceiving,
+                'is_auto' => true,
+            ]);
+
+            if ($consolidation->isContainer()) {
+                $hadReceivingEContainer = $consolidation->children()
+                    ->where('kind', Consolidation::KIND_E_CONTAINER)
+                    ->where('is_receiving', true)
+                    ->exists();
+
+                $consolidation->children()
+                    ->where('status', 'OPEN')
+                    ->update(['status' => 'CLOSED', 'is_receiving' => false]);
+
+                if ($hadReceivingEContainer) {
+                    $this->createChildRecord($next, Consolidation::KIND_E_CONTAINER, true);
+                }
+            }
+
+            return $next;
+        });
+    }
+
+    /**
+     * Crea un E-container dentro de un contenedor marítimo (en el contenedor no hay sacos).
+     * El primer E-container del contenedor queda abierto para recibir.
+     */
+    public function createChild(Consolidation $container, string $kind): Consolidation
+    {
+        if (! $container->isContainer()) {
+            throw new \RuntimeException('Solo se pueden crear E-containers dentro de un contenedor.');
+        }
+        if ($container->status !== 'OPEN') {
+            throw new \RuntimeException('El contenedor ya está cerrado o enviado.');
+        }
+        if ($kind !== Consolidation::KIND_E_CONTAINER) {
+            throw new \RuntimeException('Dentro del contenedor solo van E-containers.');
+        }
+
+        return $this->withReceivingLock(function () use ($container, $kind) {
+            $receiving = $kind === Consolidation::KIND_E_CONTAINER
+                && ! $container->children()
+                    ->where('kind', Consolidation::KIND_E_CONTAINER)
+                    ->where('is_receiving', true)
+                    ->exists();
+
+            return $this->createChildRecord($container, $kind, $receiving);
+        });
+    }
+
+    private function createChildRecord(Consolidation $container, string $kind, bool $receiving): Consolidation
+    {
+        return Consolidation::create([
+            'code' => $this->generateCode($container->service_type, $kind),
+            'service_type' => $container->service_type,
+            'kind' => $kind,
+            'parent_id' => $container->id,
+            'status' => 'OPEN',
+            'is_receiving' => $receiving,
+            'is_auto' => true,
+        ]);
+    }
+
+    private function receivingScope(Consolidation $consolidation)
+    {
+        $query = Consolidation::query()->where('is_receiving', true)->where('kind', $consolidation->kind);
+
+        if ($consolidation->isEContainer()) {
+            return $query->where('parent_id', $consolidation->parent_id);
+        }
+
+        return $query->whereNull('parent_id')->where('service_type', $consolidation->service_type);
+    }
+
+    /**
+     * Mueve un paquete del contenedor (suelto o en otro saco / E-container) a este saco o E-container.
+     */
+    public function moveIntoChild(Consolidation $child, string $code): Preregistration
+    {
+        if (! $child->isChild()) {
+            throw new \RuntimeException('Solo se puede mover a un saco o E-container que esté dentro de un contenedor.');
+        }
+        if ($child->status !== 'OPEN') {
+            throw new \RuntimeException('El '.$child->unitNoun().' ya está cerrado o enviado.');
+        }
+
+        $normalized = self::normalizeScanCode($code);
+        if ($normalized === '') {
+            throw new \RuntimeException('Debe escanear un código.');
+        }
+
+        $item = ConsolidationItem::query()
+            ->whereIn('consolidation_id', $this->familyIds($child->parent))
+            ->whereNotNull('preregistration_id')
+            ->whereHas('preregistration', function ($query) use ($normalized) {
+                $query->where(function ($inner) use ($normalized) {
+                    $inner->where('warehouse_code', $normalized)
+                        ->orWhere(function ($track) use ($normalized) {
+                            TrackingCode::constrainLookup($track, 'tracking_external', $normalized);
+                        });
+                });
+            })
+            ->orderByRaw('CASE WHEN consolidation_id = ? THEN 0 ELSE 1 END', [$child->parent_id])
+            ->with('preregistration')
+            ->first();
+
+        if (! $item) {
+            throw new \RuntimeException('El paquete '.$normalized.' no está en el contenedor '.$child->parent?->code.'.');
+        }
+        if ((int) $item->consolidation_id === (int) $child->id) {
+            throw new \RuntimeException('El paquete '.$normalized.' ya está en este '.$child->unitNoun().'.');
+        }
+
+        $item->update(['consolidation_id' => $child->id]);
+
+        return $item->preregistration;
+    }
+
+    /**
+     * Contenido de un contenedor: bultos sueltos y cada saco / E-container con conteo y peso.
+     *
+     * @return array{loose: array{items: \Illuminate\Support\Collection, count: int, lbs: float}, children: array<int, array{model: Consolidation, items: \Illuminate\Support\Collection, count: int, lbs: float}>, total_count: int, total_lbs: float}
+     */
+    public function containerSummary(Consolidation $container): array
+    {
+        $container->loadMissing(['items.preregistration', 'children.items.preregistration']);
+
+        $summarize = function ($items): array {
+            $linked = $items->filter(fn (ConsolidationItem $item) => $item->preregistration !== null)->values();
+
+            return [
+                'items' => $linked,
+                'count' => $linked->count(),
+                'lbs' => round((float) $linked->sum(fn (ConsolidationItem $item) => (float) ($item->preregistration->verified_weight_lbs ?? $item->preregistration->intake_weight_lbs ?? 0)), 2),
+            ];
+        };
+
+        $loose = $summarize($container->items);
+        $children = $container->children->map(fn (Consolidation $child) => ['model' => $child] + $summarize($child->items))->all();
+
+        return [
+            'loose' => $loose,
+            'children' => $children,
+            'total_count' => $loose['count'] + array_sum(array_column($children, 'count')),
+            'total_lbs' => round($loose['lbs'] + array_sum(array_column($children, 'lbs')), 2),
+        ];
+    }
+
+    /**
+     * IDs del virtual y de sus sacos / E-containers.
+     *
+     * @return array<int, int>
+     */
+    public function familyIds(Consolidation $consolidation): array
+    {
+        return array_merge(
+            [(int) $consolidation->id],
+            $consolidation->children()->pluck('id')->map(fn ($id) => (int) $id)->all()
+        );
     }
 
     /**
@@ -83,13 +446,18 @@ class ConsolidationService
     }
 
     /**
-     * Código único: SAC-YYYYMM-0001 (aéreo) o CNT-YYYYMM-0001 (marítimo).
+     * Código único: SAC-YYYYMM-0001 (saco), CNT-YYYYMM-0001 (contenedor) o ECN-YYYYMM-0001 (E-container).
      */
-    public function generateCode(string $serviceType): string
+    public function generateCode(string $serviceType, ?string $kind = null): string
     {
-        $prefix = ServiceType::route($serviceType) === ServiceType::SEA
-            ? 'CNT-'.now()->format('Ym').'-'
-            : 'SAC-'.now()->format('Ym').'-';
+        $kind ??= ServiceType::route($serviceType) === ServiceType::SEA
+            ? Consolidation::KIND_CONTAINER
+            : Consolidation::KIND_SACK;
+        $prefix = match ($kind) {
+            Consolidation::KIND_CONTAINER => 'CNT-',
+            Consolidation::KIND_E_CONTAINER => 'ECN-',
+            default => 'SAC-',
+        }.now()->format('Ym').'-';
 
         $lastCode = Consolidation::where('code', 'like', $prefix.'%')
             ->orderBy('code', 'desc')
@@ -114,19 +482,25 @@ class ConsolidationService
      */
     public function sendConsolidation(Consolidation $consolidation): void
     {
-        if ($consolidation->status !== 'OPEN') {
-            throw new \Exception('Solo se pueden enviar consolidaciones con estado OPEN.');
+        if (! in_array($consolidation->status, ['OPEN', 'CLOSED'], true)) {
+            throw new \Exception('Solo se pueden enviar consolidaciones abiertas o cerradas.');
+        }
+        if ($consolidation->isChild()) {
+            throw new \Exception('Este '.$consolidation->unitNoun().' se envía junto con su contenedor '.$consolidation->parent?->code.'.');
         }
 
         DB::transaction(function () use ($consolidation) {
-            // Update consolidation
-            $consolidation->update([
+            $familyIds = $this->familyIds($consolidation);
+
+            Consolidation::query()->whereIn('id', $familyIds)->update([
                 'status' => 'SENT',
                 'sent_at' => now(),
+                'is_receiving' => false,
             ]);
+            $consolidation->refresh();
 
-            // Update all preregistrations to IN_TRANSIT
-            $preregistrationIds = $consolidation->items()
+            $preregistrationIds = ConsolidationItem::query()
+                ->whereIn('consolidation_id', $familyIds)
                 ->whereNotNull('preregistration_id')
                 ->pluck('preregistration_id');
 

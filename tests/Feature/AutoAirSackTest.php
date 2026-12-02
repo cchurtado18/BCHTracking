@@ -7,6 +7,7 @@ use App\Models\Consolidation;
 use App\Models\ConsolidationItem;
 use App\Models\Preregistration;
 use App\Models\User;
+use App\Services\ConsolidationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -45,67 +46,72 @@ class AutoAirSackTest extends TestCase
         return $package->fresh()->consolidationItem?->consolidation;
     }
 
-    public function test_air_packages_share_one_auto_sack_created_on_first_capture(): void
+    private function receivingSack(string $code = 'SAC-202611-0001'): Consolidation
+    {
+        $sack = Consolidation::create(['code' => $code, 'service_type' => 'AIR', 'status' => 'OPEN']);
+        app(ConsolidationService::class)->markReceiving($sack);
+
+        return $sack->fresh();
+    }
+
+    public function test_air_capture_without_receiving_sack_stays_without_sack(): void
     {
         $user = User::factory()->create(['agency_id' => null]);
 
+        $package = $this->capture($user, '1ZAUTOAIR001');
+
+        $this->assertNull($this->sackOf($package));
+        $this->assertSame(0, Consolidation::count());
+    }
+
+    public function test_air_captures_go_to_the_receiving_sack(): void
+    {
+        $user = User::factory()->create(['agency_id' => null]);
+        $sack = $this->receivingSack();
+
         $first = $this->capture($user, '1ZAUTOAIR001');
-        $sack = $this->sackOf($first);
-
-        $this->assertNotNull($sack);
-        $this->assertTrue($sack->is_auto);
-        $this->assertSame('AIR', $sack->service_type);
-        $this->assertSame('OPEN', $sack->status);
-        $this->assertMatchesRegularExpression('/^SAC-\d{6}-\d{4}$/', $sack->code);
-
         $second = $this->capture($user, '1ZAUTOAIR002');
+
+        $this->assertSame($sack->id, $this->sackOf($first)?->id);
         $this->assertSame($sack->id, $this->sackOf($second)?->id);
         $this->assertSame(1, Consolidation::count());
-        $this->assertSame(2, $sack->items()->count());
     }
 
     public function test_sea_and_tbc_captures_do_not_enter_any_sack(): void
     {
         $user = User::factory()->create(['agency_id' => null]);
+        $this->receivingSack();
 
         $sea = $this->capture($user, '1ZAUTOSEA001', 'SEA', 5);
         $tbc = $this->capture($user, '1ZAUTOTBC001', 'TBC');
 
         $this->assertNull($this->sackOf($sea));
         $this->assertNull($this->sackOf($tbc));
-        $this->assertSame(0, Consolidation::count());
     }
 
-    public function test_air_capture_uses_existing_manual_open_air_sack(): void
+    public function test_the_open_sack_receives_even_if_not_marked(): void
     {
         $user = User::factory()->create(['agency_id' => null]);
-        $manual = Consolidation::create([
-            'code' => 'SAC-202611-0099',
-            'service_type' => 'AIR',
-            'status' => 'OPEN',
-        ]);
+        $manual = Consolidation::create(['code' => 'SAC-202611-0099', 'service_type' => 'AIR', 'status' => 'OPEN']);
 
         $package = $this->capture($user, '1ZAUTOMANUAL01');
 
         $this->assertSame($manual->id, $this->sackOf($package)?->id);
-        $this->assertSame(1, Consolidation::count());
     }
 
-    public function test_air_capture_uses_most_recent_open_air_sack(): void
+    public function test_receiving_sack_wins_over_newer_open_sack(): void
     {
         $user = User::factory()->create(['agency_id' => null]);
-        Consolidation::create(['code' => 'SAC-202611-0090', 'service_type' => 'AIR', 'status' => 'OPEN']);
-        $latest = Consolidation::create(['code' => 'SAC-202611-0091', 'service_type' => 'AIR', 'status' => 'OPEN']);
-        Consolidation::create(['code' => 'CNT-202611-0092', 'service_type' => 'SEA', 'status' => 'OPEN']);
+        $receiving = $this->receivingSack('SAC-202611-0090');
+        Consolidation::create(['code' => 'SAC-202611-0091', 'service_type' => 'AIR', 'status' => 'OPEN']);
 
         $package = $this->capture($user, '1ZAUTOLATEST01');
 
-        $this->assertSame($latest->id, $this->sackOf($package)?->id);
+        $this->assertSame($receiving->id, $this->sackOf($package)?->id);
     }
 
-    public function test_single_box_sack_never_receives_auto_packages(): void
+    public function test_single_box_sack_cannot_be_marked_receiving(): void
     {
-        $user = User::factory()->create(['agency_id' => null]);
         $single = Consolidation::create([
             'code' => 'SAC-202611-0093',
             'service_type' => 'AIR',
@@ -113,13 +119,8 @@ class AutoAirSackTest extends TestCase
             'is_single' => true,
         ]);
 
-        $package = $this->capture($user, '1ZAUTOSINGLE01');
-        $sack = $this->sackOf($package);
-
-        $this->assertNotNull($sack);
-        $this->assertNotSame($single->id, $sack->id);
-        $this->assertTrue($sack->is_auto);
-        $this->assertSame(0, $single->items()->count());
+        $this->expectException(\RuntimeException::class);
+        app(ConsolidationService::class)->markReceiving($single);
     }
 
     public function test_single_box_sack_from_package_is_marked_single(): void
@@ -142,30 +143,43 @@ class AutoAirSackTest extends TestCase
         $this->assertTrue((bool) $this->sackOf($package)?->is_single);
     }
 
-    public function test_sending_auto_sack_makes_next_air_capture_open_a_new_one(): void
+    public function test_sending_receiving_sack_leaves_next_capture_without_sack(): void
     {
         $user = User::factory()->create(['agency_id' => null]);
-
-        $first = $this->capture($user, '1ZAUTOSEND001');
-        $sack = $this->sackOf($first);
+        $sack = $this->receivingSack();
+        $this->capture($user, '1ZAUTOSEND001');
 
         $this->actingAs($user)
             ->post(route('consolidations.send', $sack->id))
             ->assertRedirect();
         $this->assertSame('SENT', $sack->fresh()->status);
+        $this->assertFalse($sack->fresh()->is_receiving);
 
         $next = $this->capture($user, '1ZAUTOSEND002');
-        $newSack = $this->sackOf($next);
+        $this->assertNull($this->sackOf($next));
+    }
 
-        $this->assertNotNull($newSack);
-        $this->assertNotSame($sack->id, $newSack->id);
-        $this->assertSame('OPEN', $newSack->status);
-        $this->assertTrue($newSack->is_auto);
+    public function test_close_and_open_next_keeps_receiving_on_the_new_sack(): void
+    {
+        $user = User::factory()->create(['agency_id' => null]);
+        $sack = $this->receivingSack();
+
+        $this->actingAs($user)
+            ->post(route('consolidations.close-next', $sack->id))
+            ->assertRedirect();
+
+        $this->assertSame('CLOSED', $sack->fresh()->status);
+        $next = $this->sackOf($this->capture($user, '1ZAUTOCLOSE01'));
+        $this->assertNotNull($next);
+        $this->assertNotSame($sack->id, $next->id);
+        $this->assertTrue($next->is_receiving);
+        $this->assertTrue($next->is_auto);
     }
 
     public function test_changing_auto_sack_package_to_sea_removes_it_from_the_sack(): void
     {
         $user = User::factory()->create(['agency_id' => null]);
+        $this->receivingSack();
         $package = $this->capture($user, '1ZAUTOCHANGE01');
         $this->assertNotNull($this->sackOf($package));
 
@@ -191,6 +205,7 @@ class AutoAirSackTest extends TestCase
             'is_active' => true,
             'is_main' => false,
         ]);
+        $this->receivingSack();
         $package = $this->capture($user, '1ZAUTOEDIT001');
         $this->assertNotNull($this->sackOf($package));
 
@@ -213,6 +228,7 @@ class AutoAirSackTest extends TestCase
     public function test_package_in_open_auto_sack_can_be_deleted(): void
     {
         $admin = User::factory()->create(['agency_id' => null, 'is_admin' => true]);
+        $this->receivingSack();
         $package = $this->capture($admin, '1ZAUTODELETE01');
         $sack = $this->sackOf($package);
 
@@ -250,7 +266,7 @@ class AutoAirSackTest extends TestCase
     public function test_sack_list_and_detail_mark_auto_sack(): void
     {
         $user = User::factory()->create(['agency_id' => null]);
-        $sack = $this->sackOf($this->capture($user, '1ZAUTOBADGE01'));
+        $sack = app(ConsolidationService::class)->closeAndOpenNext($this->receivingSack());
 
         $this->actingAs($user)
             ->get(route('consolidations.index', ['clear_filters' => 1]))
@@ -260,7 +276,8 @@ class AutoAirSackTest extends TestCase
             ->get(route('consolidations.index'))
             ->assertOk()
             ->assertSee($sack->code)
-            ->assertSee('Automático');
+            ->assertSee('Automático')
+            ->assertSee('Abierto para recibir');
 
         $this->actingAs($user)
             ->get(route('consolidations.show', $sack->id))

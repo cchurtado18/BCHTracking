@@ -137,6 +137,10 @@
         .sidebar-link-label {
             line-height: 1.25;
         }
+        .sidebar-new-badge {
+            margin-left: auto; padding: 0.08rem 0.4rem; border-radius: 999px;
+            background: #F59E0B; color: #1F2937; font-size: 0.6rem; font-weight: 800; letter-spacing: 0.04em;
+        }
         .sidebar-link:hover {
             color: #fff;
             background: rgba(255, 255, 255, 0.12);
@@ -344,6 +348,13 @@
                 @else
                 <div class="sidebar-section">
                     <p class="sidebar-section-title">General</p>
+                    @if(auth()->user()?->canAccessModule(\App\Support\Permission::MODULE_PREREGISTRATIONS))
+                    <a href="{{ route('receive.index') }}" class="sidebar-link sidebar-link-receive {{ request()->routeIs('receive.*') ? 'sidebar-link-active' : '' }}">
+                        <svg class="sidebar-link-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.9" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 7.5V5.25A1.5 1.5 0 0 1 5.25 3.75H7.5m9 0h2.25a1.5 1.5 0 0 1 1.5 1.5V7.5m0 9v2.25a1.5 1.5 0 0 1-1.5 1.5H16.5m-9 0H5.25a1.5 1.5 0 0 1-1.5-1.5V16.5M7.5 12h9" /></svg>
+                        <span class="sidebar-link-label">Recibir paquetes</span>
+                        <span class="sidebar-new-badge">NUEVO</span>
+                    </a>
+                    @endif
                     @if(auth()->user()?->canAccessModule(\App\Support\Permission::MODULE_DASHBOARD))
                     <a href="{{ route('dashboard') }}" class="sidebar-link {{ request()->routeIs('dashboard') ? 'sidebar-link-active' : '' }}">
                         <svg class="sidebar-link-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.9" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M3 13.5h8.25V3H3v10.5Zm0 7.5h8.25v-4.5H3V21Zm9.75 0H21V10.5h-8.25V21Zm0-12h8.25V3h-8.25v6Z" /></svg>

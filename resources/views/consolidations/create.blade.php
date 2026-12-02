@@ -17,6 +17,26 @@
         </x-slot:icon>
     </x-module-banner>
 
+    <div class="cons-empty-card">
+        <div>
+            <h2 class="cons-choose-card-title">Abrir vacío</h2>
+            <p class="cons-choose-card-text">Queda abierto para recibir. Solo puede haber un saco aéreo y un contenedor marítimo abiertos a la vez.</p>
+        </div>
+        <div class="cons-empty-actions">
+            @foreach([['AIR', 'Abrir saco aéreo', $openAir], ['SEA', 'Abrir contenedor marítimo', $openSea]] as [$service, $label, $open])
+                @if($open)
+                    <a href="{{ route('consolidations.show', $open->id) }}" class="cons-empty-open">Abierto: {{ $open->code }}</a>
+                @else
+                    <form action="{{ route('consolidations.store-empty') }}" method="POST">
+                        @csrf
+                        <input type="hidden" name="service_type" value="{{ $service }}">
+                        <button type="submit" class="cons-empty-btn">{{ $label }}</button>
+                    </form>
+                @endif
+            @endforeach
+        </div>
+    </div>
+
     <div class="cons-choose-grid">
         <a href="{{ route('consolidations.create-scan') }}" class="cons-choose-card cons-choose-card-scan">
             <span class="cons-choose-icon" aria-hidden="true">▦</span>
@@ -85,5 +105,18 @@
 .cons-choose-card-text { margin: 0; font-size: 0.875rem; color: #4b5563; line-height: 1.5; flex: 1; }
 .cons-choose-cta { margin-top: 1.25rem; font-size: 0.875rem; font-weight: 700; color: #0A2D6F; }
 .cons-choose-card-select .cons-choose-cta { color: #4f46e5; }
+.cons-empty-card {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem;
+    margin-bottom: 1.25rem; padding: 1.25rem 1.35rem; border: 2px solid #e5e7eb; border-top: 4px solid #15803D;
+    border-radius: 0.85rem; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+}
+.cons-empty-card > div:first-child { flex: 1 1 18rem; }
+.cons-empty-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.cons-empty-btn, .cons-empty-open {
+    display: inline-flex; align-items: center; padding: 0.65rem 1rem; border-radius: 0.6rem;
+    font-size: 0.9rem; font-weight: 800; text-decoration: none; cursor: pointer;
+}
+.cons-empty-btn { border: 0; background: #0A2D6F; color: #fff; }
+.cons-empty-open { border: 1px solid #86EFAC; background: #F0FDF4; color: #15803D; }
 </style>
 @endsection

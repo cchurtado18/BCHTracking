@@ -63,6 +63,7 @@
                 <select name="status" id="status" class="cx-input">
                     <option value="">Todos los estados</option>
                     <option value="OPEN" @selected(request('status') === 'OPEN')>Abierto</option>
+                    <option value="CLOSED" @selected(request('status') === 'CLOSED')>Cerrado</option>
                     <option value="SENT" @selected(request('status') === 'SENT')>Enviado</option>
                     <option value="RECEIVED" @selected(request('status') === 'RECEIVED')>Recibido</option>
                     <option value="CANCELLED" @selected(request('status') === 'CANCELLED')>Cancelado</option>
@@ -109,6 +110,7 @@
                     @php
                         $statusLabels = [
                             'OPEN' => ['Abierto', 'cx-status--open'],
+                            'CLOSED' => ['Cerrado', 'cx-status--sent'],
                             'SENT' => ['Enviado', 'cx-status--sent'],
                             'RECEIVED' => ['Recibido', 'cx-status--paid'],
                             'CANCELLED' => ['Cancelado', 'cx-status--overdue'],
@@ -120,6 +122,9 @@
                             <a href="{{ route('consolidations.show', $consolidation->id) }}" class="cx-folio">{{ $consolidation->code }}</a>
                             @if($consolidation->is_auto)
                                 <span class="cx-auto-badge">Automático</span>
+                            @endif
+                            @if($consolidation->is_receiving)
+                                <span class="cx-auto-badge cx-receiving-badge">Abierto para recibir</span>
                             @endif
                         </td>
                         <td>
@@ -138,8 +143,11 @@
                         <td><span class="cx-status {{ $sl[1] }}">{{ $sl[0] }}</span></td>
                         <td>
                             {{ $consolidation->items_count }} <span class="cx-muted">{{ $consolidation->items_count === 1 ? 'item' : 'items' }}</span>
-                            @if($consolidation->items_count == 1)
+                            @if($consolidation->items_count == 1 && ! $consolidation->children_count)
                             <span class="cx-type-badge">1 caja</span>
+                            @endif
+                            @if($consolidation->children_count)
+                            <div class="cx-muted">+ {{ $consolidation->children_count }} {{ $consolidation->children_count === 1 ? 'E-container' : 'E-containers' }}</div>
                             @endif
                         </td>
                         <td class="cx-nowrap">{{ $consolidation->created_at->format('d/m/Y') }}</td>
@@ -147,7 +155,7 @@
                             <a href="{{ route('consolidations.show', $consolidation->id) }}" class="cx-action-btn">Ver</a>
                             <a href="{{ route('consolidations.report', $consolidation->id) }}" target="_blank" class="cx-action-btn">Reporte</a>
                             <a href="{{ route('consolidations.edit', $consolidation->id) }}" class="cx-action-btn">Editar</a>
-                            @if($consolidation->status === 'OPEN')
+                            @if($consolidation->status === 'OPEN' && ! $consolidation->children_count)
                             <form action="{{ route('consolidations.destroy', $consolidation->id) }}" method="POST" class="cx-inline-form" onsubmit="return confirm('¿Eliminar este {{ $consolidation->unitNoun() }}? Se quitarán los items y los preregistros quedarán disponibles de nuevo.');">
                                 @csrf
                                 @method('DELETE')
@@ -258,6 +266,7 @@
     display: inline-flex; margin-left: 0.35rem; padding: 0.1rem 0.45rem; border-radius: 999px;
     background: #ECFDF3; color: #166534; font-size: 0.66rem; font-weight: 700; border: 1px solid #BBF7D0;
 }
+.cx-receiving-badge { background: #16794C; color: #fff; border-color: #16794C; }
 .cx-type-badge {
     display: inline-flex; padding: 0.12rem 0.5rem; border-radius: 999px;
     background: #EAF1FC; color: var(--cx-blue); font-size: 0.66rem; font-weight: 700; border: 1px solid #C9DAF3;

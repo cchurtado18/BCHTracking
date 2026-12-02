@@ -112,8 +112,8 @@
                     @endif
                     <div id="nic-missing-list" class="cx-item-list nic-missing-list">
                         @foreach($missingItems as $item)
-                        @php $missingCode = $item->preregistration->warehouse_code ?? $item->preregistration->tracking_external ?? 'N/A'; @endphp
                         <div class="nic-item-row nic-missing-item" data-code="{{ $item->preregistration->warehouse_code ?? $item->preregistration->tracking_external ?? '' }}">
+                            @php $missingCode = $item->preregistration->warehouse_code ?? $item->preregistration->tracking_external ?? 'N/A'; @endphp
                             @if($canReturnMissing)
                             <form method="POST" action="{{ route('nic-consolidations.return-missing', $consolidation->id) }}" class="nic-return-row-form"
                                   onsubmit="return confirm(@js('¿El paquete '.$missingCode.' ('.$item->preregistration->label_name.') no vino en este '.$consolidation->unitNoun().'? Se saca del '.$consolidation->unitNoun().' y vuelve a Recibido en Miami para enviarlo en otro.'));">
@@ -216,6 +216,7 @@
 .nic-register-arrived { margin-top: 0.55rem; border-color: #F3D19C; background: #FFF6E8; color: #7a5200; }
 .nic-register-arrived[hidden] { display: none; }
 .nic-register-hint { display: none; margin: 0.4rem 0 0; }
+.nic-attach-form[hidden] { display: none; }
 .nic-return-help { margin: 0 0 0.6rem; }
 .nic-return-row-form { float: right; margin: 0 0 0.3rem 0.5rem; }
 .nic-return-btn {
@@ -224,7 +225,6 @@
 }
 .nic-return-btn:hover { background: #FEF2F2; }
 .nic-missing-item::after { content: ''; display: block; clear: both; }
-.nic-attach-form[hidden] { display: none; }
 .nic-attach-hint { margin: 0.4rem 0 0; }
 .nic-register-arrived:not([hidden]) + .nic-register-hint { display: block; }
 .cx-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.75rem; margin-bottom: 1.15rem; }

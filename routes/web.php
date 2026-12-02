@@ -23,6 +23,7 @@ use App\Http\Controllers\Web\PackageController;
 use App\Http\Controllers\Web\PrealertController;
 use App\Http\Controllers\Web\PreregistrationController;
 use App\Http\Controllers\Web\ReceiptNoteController;
+use App\Http\Controllers\Web\ReceiveController;
 use App\Http\Controllers\Web\TimeEntryAdminController;
 use App\Http\Controllers\Web\TimeEntryController;
 use App\Http\Controllers\Web\TrackingController;
@@ -171,6 +172,11 @@ Route::middleware(['auth'])->group(function () {
     });
 
     Route::middleware(['central', 'permission:module.preregistrations'])->group(function () {
+        Route::get('recibir', [ReceiveController::class, 'index'])->name('receive.index');
+        Route::get('recibir/escanear', [ReceiveController::class, 'scan'])->name('receive.scan');
+        Route::get('recibir/existe', [ReceiveController::class, 'checkTracking'])->name('receive.check');
+        Route::post('recibir', [ReceiveController::class, 'store'])->name('receive.store');
+        Route::post('recibir/e-container', [ReceiveController::class, 'openEContainer'])->name('receive.e-container');
         Route::resource('preregistrations', PreregistrationController::class);
         Route::get('preregistrations/courier/quick', [PreregistrationController::class, 'quickCourier'])->name('preregistrations.quick-courier');
         Route::get('preregistrations/courier/tracking-photo', [PreregistrationController::class, 'trackingPhoto'])->name('preregistrations.tracking-photo');
@@ -210,6 +216,11 @@ Route::middleware(['auth'])->group(function () {
         Route::post('consolidations/{id}/scan-item', [ConsolidationController::class, 'addItemByScan'])->name('consolidations.scan-item');
         Route::delete('consolidations/{id}/items/{item}', [ConsolidationController::class, 'removeItem'])->name('consolidations.items.destroy');
         Route::post('consolidations/{id}/send', [ConsolidationController::class, 'send'])->name('consolidations.send');
+        Route::post('consolidations/empty', [ConsolidationController::class, 'storeEmpty'])->name('consolidations.store-empty');
+        Route::post('consolidations/{id}/receiving', [ConsolidationController::class, 'markReceiving'])->name('consolidations.receiving');
+        Route::post('consolidations/{id}/close-next', [ConsolidationController::class, 'closeAndOpenNext'])->name('consolidations.close-next');
+        Route::post('consolidations/{id}/children', [ConsolidationController::class, 'storeChild'])->name('consolidations.children.store');
+        Route::post('consolidations/{id}/move-item', [ConsolidationController::class, 'moveItem'])->name('consolidations.move-item');
     });
 
     Route::middleware(['central', 'permission:module.nic'])->prefix('nic-consolidations')->name('nic-consolidations.')->group(function () {

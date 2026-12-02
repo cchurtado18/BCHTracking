@@ -460,189 +460,320 @@
     .cons-show-sent-note { margin-top: 0.75rem; font-size: 0.8125rem; color: var(--cs-muted); }
     .cons-show-sent-label { font-weight: 600; color: #334155; }
     .cons-show-sent-hint { margin-top: 0.35rem; font-size: 0.75rem; font-weight: 600; color: var(--cs-accent); }
+
+    .cons-receiving-pill { background: #16794C !important; color: #fff !important; }
+    .cons-receiving-badge { background: #E8F6EE; color: #16794C; }
+    .cons-parent-link { color: inherit; text-decoration: underline; }
+    .cons-move-card, .cons-container-card { margin-top: 1.25rem; }
+    .cons-move-form { display: flex; gap: 0.5rem; margin-top: 0.75rem; flex-wrap: wrap; }
+    .cons-move-input { flex: 1; min-width: 14rem; padding: 0.6rem 0.75rem; border: 1px solid #d1d9e6; border-radius: 0.55rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 700; text-transform: uppercase; }
+    .cons-move-feedback { min-height: 1.2rem; margin-top: 0.5rem; font-size: 0.85rem; font-weight: 700; }
+    .cons-move-feedback.is-ok { color: #16794C; }
+    .cons-move-feedback.is-error { color: #D64545; }
+    .cons-group { border: 1px solid var(--cs-border); border-left-width: 4px; border-radius: 10px; padding: 0.7rem 0.9rem; margin-bottom: 0.75rem; }
+    .cons-group--loose { border-left-color: #EA8A1F; }
+    .cons-group--econt { border-left-color: #16794C; }
+    .cons-group--sack { border-left-color: #1E4FA8; }
+    .cons-group-head { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.35rem; }
+    .cons-group-title { font-weight: 800; color: #0f172a; text-decoration: none; }
+    .cons-group-code { font-weight: 600; color: var(--cs-muted); font-size: 0.8rem; margin-left: 0.3rem; }
+    .cons-group-meta { font-size: 0.8rem; font-weight: 700; color: #334155; }
+    .cons-group-row { font-size: 0.82rem; color: #334155; padding: 0.2rem 0; border-top: 1px dashed #eef2f7; }
+    .cons-group-row--empty { color: var(--cs-muted); font-style: italic; }
+    /* Vista ordenada de saco / contenedor / E-container */
+    .cv-more { position: relative; }
+    .cv-more > summary { list-style: none; cursor: pointer; }
+    .cv-more > summary::-webkit-details-marker { display: none; }
+    .cv-more-menu {
+        position: absolute; right: 0; top: calc(100% + 0.35rem); z-index: 20; min-width: 12rem;
+        display: flex; flex-direction: column; padding: 0.35rem; border: 1px solid var(--cs-border);
+        border-radius: 0.75rem; background: #fff; box-shadow: 0 12px 30px rgba(15, 23, 42, 0.15);
+    }
+    .cv-more-menu a, .cv-more-menu button {
+        display: block; width: 100%; padding: 0.55rem 0.75rem; border: 0; border-radius: 0.5rem; background: none;
+        text-align: left; font-size: 0.9rem; font-weight: 600; color: #0f172a; text-decoration: none; cursor: pointer;
+    }
+    .cv-more-menu a:hover, .cv-more-menu button:hover { background: #f1f5f9; }
+    .cv-more-menu .is-danger { color: #b91c1c; }
+    .cv-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 0.75rem; margin-top: 1.25rem; }
+    .cv-stat { padding: 0.85rem 1rem; border: 1px solid var(--cs-border); border-radius: 0.85rem; background: #fff; }
+    .cv-stat-label { display: block; font-size: 0.72rem; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; color: var(--cs-muted); }
+    .cv-stat-value { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.25rem; font-size: 1.5rem; font-weight: 800; color: #0f172a; }
+    .cv-stat-value small { font-size: 0.8rem; font-weight: 700; color: var(--cs-muted); }
+    .cv-status { display: inline-flex; padding: 0.2rem 0.6rem; border-radius: 999px; font-size: 0.8rem; font-weight: 800; background: #e2e8f0; color: #334155; }
+    .cv-status--open { background: #E8F0FB; color: #1E4FA8; }
+    .cv-status--sent { background: #EEF2FF; color: #4338CA; }
+    .cv-status--closed { background: #F1F5F9; color: #475569; }
+    .cv-receiving { display: inline-flex; padding: 0.2rem 0.6rem; border-radius: 999px; font-size: 0.75rem; font-weight: 800; background: #16794C; color: #fff; }
+    .cv-meta { margin: 0.75rem 0 0; font-size: 0.85rem; color: var(--cs-muted); }
+    .cv-meta strong { color: #0f172a; }
+    .cv-meta a { color: inherit; }
+    .cv-meta + .cv-group { margin-top: 1rem; }
+    .cv-warn { color: #b45309; font-weight: 700; }
+    .cv-section-title { display: flex; align-items: baseline; gap: 0.5rem; margin: 1.6rem 0 0.65rem; font-size: 1.05rem; font-weight: 800; color: #0f172a; }
+    .cv-section-title span { font-size: 0.82rem; font-weight: 600; color: var(--cs-muted); }
+    .cv-groups { display: grid; grid-template-columns: 1fr; gap: 0.9rem; }
+    @media (min-width: 1024px) { .cv-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .cv-group { border: 1px solid var(--cs-border); border-top: 4px solid #94a3b8; border-radius: 0.9rem; background: #fff; overflow: hidden; }
+    .cv-group--econt { border-top-color: #16794C; }
+    .cv-group--sack { border-top-color: #1E4FA8; }
+    .cv-group--loose { border-top-color: #EA8A1F; }
+    .cv-group-head { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap; padding: 0.8rem 1rem; border-bottom: 1px solid var(--cs-border); background: #f8fafc; }
+    .cv-group-title { font-size: 1rem; font-weight: 800; color: #0f172a; text-decoration: none; }
+    a.cv-group-title:hover { text-decoration: underline; }
+    .cv-group-code { margin-left: 0.4rem; font-size: 0.8rem; font-weight: 600; color: var(--cs-muted); }
+    .cv-group-side { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+    .cv-group-total { font-size: 0.85rem; font-weight: 800; color: #334155; }
+    .cv-rows { max-height: 26rem; overflow-y: auto; }
+    .cv-rows-empty { margin: 0; padding: 0.9rem 1rem; color: var(--cs-muted); font-size: 0.88rem; font-style: italic; }
+    .cv-row { display: flex; align-items: center; gap: 0.75rem; padding: 0.6rem 1rem; border-top: 1px solid #eef2f7; }
+    .cv-row:first-child { border-top: 0; }
+    .cv-row.is-scanned { background: #F0FDF4; }
+    .cv-row.is-orphan { background: #FFFBEB; }
+    .cv-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    .cv-row-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.88rem; font-weight: 800; color: #0f172a; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    a.cv-row-code:hover { text-decoration: underline; }
+    .cv-row-sub { font-size: 0.8rem; color: var(--cs-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .cv-row-tags { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.25rem; }
+    .cv-tag { padding: 0.1rem 0.45rem; border-radius: 999px; font-size: 0.7rem; font-weight: 800; background: #e2e8f0; color: #334155; }
+    .cv-tag--warn { background: #FEF3C7; color: #92400E; }
+    .cv-tag--ok { background: #DCFCE7; color: #166534; }
+    .cv-row-lbs { flex: 0 0 auto; font-size: 0.85rem; font-weight: 800; color: #334155; }
+    .cv-row-remove { padding: 0.3rem 0.6rem; border: 1px solid #fecaca; border-radius: 0.5rem; background: #fff; color: #b91c1c; font-size: 0.78rem; font-weight: 700; cursor: pointer; }
+    .cv-row-remove:hover { background: #fef2f2; }
+    .cv-empty { padding: 0.9rem 1rem; border: 2px dashed var(--cs-border); border-radius: 0.85rem; color: var(--cs-muted); font-size: 0.9rem; margin-bottom: 0.9rem; }
+    .cv-inline-form { display: inline; }
+    .cv-link-btn { border: 0; background: none; padding: 0; color: #16794C; font-weight: 800; text-decoration: underline; cursor: pointer; }
+    .cv-move { margin-top: 1.25rem; padding-bottom: 1rem; }
+    .cv-move-help, .cv-move .cons-move-form, .cv-move .cons-move-feedback { margin-left: 1rem; margin-right: 1rem; }
+    .cv-move-help { margin-top: 0.75rem; margin-bottom: 0; font-size: 0.88rem; color: var(--cs-muted); }
+    .cons-show-mode-prompt, .cons-show-edit-tabs { margin-top: 1.5rem; }
 </style>
+
 
 <div class="cons-show-page">
     @php
         $unit = $consolidation->unitNoun();
         $Unit = $consolidation->unitNounTitle();
     @endphp
+    @php
+        $canReceive = $consolidation->status === 'OPEN' && ! $consolidation->is_single
+            && (! $consolidation->isChild() || $consolidation->isEContainer());
+        $familyCount = $containerSummary['total_count'] ?? $consolidation->items->count();
+    @endphp
+    @php
+        $isContainer = $consolidation->isContainer();
+        $isChild = $consolidation->isChild();
+        $statusLabel = match ($consolidation->status) {
+            'OPEN' => 'Abierto',
+            'CLOSED' => 'Cerrado',
+            'SENT' => 'Enviado',
+            'RECEIVED' => 'Recibido',
+            'CANCELLED' => 'Cancelado',
+            default => $consolidation->status,
+        };
+        $totalLbs = $isContainer ? ($containerSummary['total_lbs'] ?? 0) : ($report['total_lbs'] ?? 0);
+        $children = $isContainer ? ($containerSummary['children'] ?? []) : [];
+        $eContainers = collect($children)->filter(fn ($g) => $g['model']->isEContainer())->values();
+        $looseItems = $consolidation->items;
+        $looseLbs = $isContainer ? ($containerSummary['loose']['lbs'] ?? 0) : ($report['total_lbs'] ?? 0);
+        $title = $isChild ? $consolidation->displayName() : $Unit.' '.$consolidation->code;
+        $subtitle = $isChild
+            ? $consolidation->code.' · dentro del contenedor '.($consolidation->parent?->code ?? '')
+            : \App\Support\ServiceType::routeLabel($consolidation->service_type).($isContainer ? ' · paquetería en E-containers y bultos sueltos' : '');
+    @endphp
     <x-module-banner
         section="Operaciones"
-        current="Detalle del {{ $unit }}"
-        title="{{ $consolidation->code }}"
-        subtitle="Paquetes incluidos en este {{ $unit }}, estado del envío y acciones de etiqueta o reporte."
-        back-href="{{ route('consolidations.index', session('consolidations_index_filters', [])) }}"
-        back-label="Volver a consolidaciones"
+        current="{{ $Unit }}"
+        title="{{ $title }}"
+        subtitle="{{ $subtitle }}"
+        back-href="{{ $isChild ? route('consolidations.show', $consolidation->parent_id) : route('consolidations.index', session('consolidations_index_filters', [])) }}"
+        back-label="{{ $isChild ? 'Volver al contenedor' : 'Volver a consolidaciones' }}"
     >
         <x-slot:icon>
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 8.25h16.5M3.75 15.75h16.5M7.5 3.75v16.5m9-16.5v16.5"/></svg>
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 8.5 12 13 3 8.5M12 13v8M4.2 7.8 12 3l7.8 4.8A2 2 0 0 1 21 9.5v8.9a2 2 0 0 1-1 1.73l-7 4.02a2 2 0 0 1-2 0l-7-4.02a2 2 0 0 1-1-1.73V9.5a2 2 0 0 1 1.2-1.7Z"/></svg>
         </x-slot:icon>
         <x-slot:actions>
-            <a href="{{ route('consolidations.label', $consolidation->id) }}" target="_blank" class="mb-btn mb-btn-secondary">Etiqueta del {{ $unit }}</a>
-            <a href="{{ route('consolidations.report', $consolidation->id) }}" target="_blank" class="mb-btn mb-btn-secondary">Reporte detallado</a>
-            @if($consolidation->status !== 'CANCELLED')
-                <a href="{{ route('consolidations.edit', $consolidation->id) }}" class="mb-btn mb-btn-secondary">Editar</a>
-            @endif
-            @if($consolidation->status === 'OPEN')
-                @if($consolidation->items->count() > 0)
-                    <form action="{{ route('consolidations.send', $consolidation->id) }}" method="POST" onsubmit="return confirm('¿Estás seguro de enviar este {{ $unit }}? Esto cambiará el estado a SENT y los paquetes con preregistro pasarán a IN_TRANSIT.');">
-                        @csrf
-                        <button type="submit" class="mb-btn mb-btn-primary">Enviar {{ $unit }}</button>
-                    </form>
-                @endif
-                <form action="{{ route('consolidations.destroy', $consolidation->id) }}" method="POST" onsubmit="return confirm('¿Eliminar este {{ $unit }}? Se quitarán los items y los preregistros quedarán disponibles de nuevo.');">
+            @if($isContainer && $consolidation->status === 'OPEN')
+                <form action="{{ route('consolidations.children.store', $consolidation->id) }}" method="POST">
                     @csrf
-                    @method('DELETE')
-                    <button type="submit" class="mb-btn mb-btn-danger">Eliminar {{ $unit }}</button>
+                    <input type="hidden" name="kind" value="E_CONTAINER">
+                    <button type="submit" class="mb-btn mb-btn-primary">+ Abrir E-container</button>
                 </form>
             @endif
-        </x-slot:actions>
-        <x-slot:strip>
-            <span class="mb-strip-label">{{ $Unit }}</span>
-            <span class="mb-pill">{{ \App\Support\ServiceType::label($consolidation->service_type) }}</span>
-            <span class="mb-pill">{{ $consolidation->status }}</span>
-            <span class="mb-pill">{{ $consolidation->items->count() }} {{ $consolidation->items->count() === 1 ? 'paquete' : 'paquetes' }}</span>
-        </x-slot:strip>
-    </x-module-banner>
-
-    <div class="cons-show-grid-main">
-        <div class="cons-show-card">
-            <div class="cons-show-card-h">Información</div>
-            <div class="cons-show-card-b">
-                <dl class="cons-show-dl">
-                    <div>
-                        <dt class="cons-show-dt">Código</dt>
-                        <dd class="cons-show-dd">
-                            {{ $consolidation->code }}
-                            @if($consolidation->is_auto)
-                                <span class="cons-auto-badge">Automático</span>
-                            @endif
-                        </dd>
-                    </div>
-                    <div>
-                        <dt class="cons-show-dt">Tipo de servicio</dt>
-                        <dd class="cons-show-dd">
-                            <span class="cons-show-badge {{ \App\Support\ServiceType::route($consolidation->service_type) == 'AIR' ? 'cons-show-badge-air' : 'cons-show-badge-sea' }}">
-                                {{ \App\Support\ServiceType::routeLabel($consolidation->service_type) }} · {{ $Unit }}
-                            </span>
-                        </dd>
-                    </div>
-                    <div>
-                        <dt class="cons-show-dt">{{ $consolidation->transportNumberLabel() }}</dt>
-                        <dd class="cons-show-dd">{{ $consolidation->transport_number ?: '—' }}</dd>
-                    </div>
-                    <div>
-                        <dt class="cons-show-dt">Estado</dt>
-                        <dd class="cons-show-dd">
-                            @php
-                                $st = $consolidation->status;
-                                $badgeClass = match ($st) {
-                                    'OPEN' => 'cons-show-badge-open',
-                                    'SENT' => 'cons-show-badge-sent',
-                                    'RECEIVED' => 'cons-show-badge-received',
-                                    'CANCELLED' => 'cons-show-badge-cancelled',
-                                    default => 'cons-show-badge-sent',
-                                };
-                            @endphp
-                            <span class="cons-show-badge {{ $badgeClass }}">{{ $st }}</span>
-                        </dd>
-                    </div>
-                    @if($consolidation->notes)
-                    <div>
-                        <dt class="cons-show-dt">Notas</dt>
-                        <dd class="cons-show-dd cons-show-dd-notes">{{ $consolidation->notes }}</dd>
-                    </div>
+            @if(in_array($consolidation->status, ['OPEN', 'CLOSED'], true) && ! $isChild && $familyCount > 0)
+                <form action="{{ route('consolidations.send', $consolidation->id) }}" method="POST" onsubmit="return confirm('¿Enviar este {{ $unit }}{{ $isContainer ? ' con todos sus E-containers' : '' }}? Los paquetes pasarán a IN_TRANSIT.');">
+                    @csrf
+                    <button type="submit" class="mb-btn {{ $isContainer ? 'mb-btn-secondary' : 'mb-btn-primary' }}">Enviar {{ $unit }}</button>
+                </form>
+            @endif
+            @if($canReceive && ! $isContainer)
+                <form action="{{ route('consolidations.close-next', $consolidation->id) }}" method="POST" onsubmit="return confirm('¿Cerrar {{ $consolidation->displayName() }}? Ya no recibirá paquetes y se abrirá el siguiente.');">
+                    @csrf
+                    <button type="submit" class="mb-btn mb-btn-secondary">Cerrar y abrir siguiente</button>
+                </form>
+            @endif
+            <details class="cv-more">
+                <summary class="mb-btn mb-btn-secondary">Más opciones</summary>
+                <div class="cv-more-menu">
+                    <a href="{{ route('consolidations.label', $consolidation->id) }}" target="_blank">Etiqueta</a>
+                    <a href="{{ route('consolidations.report', $consolidation->id) }}" target="_blank">Reporte detallado</a>
+                    @if($consolidation->status !== 'CANCELLED')
+                        <a href="{{ route('consolidations.edit', $consolidation->id) }}">Editar</a>
                     @endif
-                </dl>
-
-                <div class="cons-show-divider">
-                    <h3 class="cons-show-report-title">Reporte</h3>
-                    <div class="cons-show-metrics">
-                        <div class="cons-show-metric">
-                            <div class="cons-show-metric-label">Total ítems</div>
-                            <div class="cons-show-metric-value">{{ $report['total_items'] }}</div>
-                        </div>
-                        <div class="cons-show-metric">
-                            <div class="cons-show-metric-label">Peso total</div>
-                            <div class="cons-show-metric-value">{{ number_format($report['total_lbs'], 2) }} <span style="font-size:0.75rem;font-weight:600;color:#64748b;">lbs</span></div>
-                        </div>
-                        <div class="cons-show-metric">
-                            <div class="cons-show-metric-label">Escaneados</div>
-                            <div class="cons-show-metric-value cons-show-metric-value--ok">{{ $report['scanned_count'] }}</div>
-                        </div>
-                        <div class="cons-show-metric">
-                            <div class="cons-show-metric-label">Faltantes</div>
-                            <div class="cons-show-metric-value cons-show-metric-value--warn">{{ $report['missing_count'] }}</div>
-                        </div>
-                        @if(($report['unmatched_count'] ?? 0) > 0)
-                        <div class="cons-show-metric cons-show-metric-wide cons-show-metric--amber">
-                            <div class="cons-show-metric-label">Sin preregistro</div>
-                            <div class="cons-show-metric-value">{{ $report['unmatched_count'] }} línea(s) solo con código</div>
-                        </div>
-                        @endif
-                    </div>
-                    @if($consolidation->status === 'SENT' && $consolidation->sent_at)
-                        <div class="cons-show-sent-note">
-                            <span class="cons-show-sent-label">Enviado el:</span> {{ $consolidation->sent_at->format('d/m/Y H:i') }}
-                            <p class="cons-show-sent-hint">Este {{ $unit }} está disponible para escaneo en Nicaragua</p>
-                        </div>
+                    @if($isChild && $canReceive && ! $consolidation->is_receiving)
+                        <form action="{{ route('consolidations.receiving', $consolidation->id) }}" method="POST">
+                            @csrf
+                            <button type="submit">Usar para recibir</button>
+                        </form>
+                    @endif
+                    @if($consolidation->status === 'OPEN' && $consolidation->children->isEmpty())
+                        <form action="{{ route('consolidations.destroy', $consolidation->id) }}" method="POST" onsubmit="return confirm('¿Eliminar este {{ $unit }}? Los paquetes quedarán disponibles de nuevo.');">
+                            @csrf
+                            @method('DELETE')
+                            <button type="submit" class="is-danger">Eliminar {{ $unit }}</button>
+                        </form>
                     @endif
                 </div>
-            </div>
-        </div>
+            </details>
+        </x-slot:actions>
+    </x-module-banner>
 
-        <div class="cons-show-card">
-            <div class="cons-show-card-h">Ítems en el {{ $unit }} ({{ $consolidation->items->count() }})</div>
-            <div class="cons-show-card-b">
-                @if($consolidation->items->count() > 0)
-                    <div class="cons-show-item-list">
-                        @foreach($consolidation->items as $item)
-                            @if($item->preregistration)
-                            <div class="cons-show-item cons-show-item--row {{ $item->scanned_at ? 'cons-show-item--ok' : '' }}">
-                                <div class="cons-show-item-main">
-                                    <div class="cons-show-item-name">{{ $item->preregistration->label_name }}@if($item->preregistration->registered_in_nic) <span class="cons-auto-badge">Registrado en Nicaragua</span>@endif</div>
-                                    <div class="cons-show-item-code">{{ $item->preregistration->warehouse_code ?? $item->preregistration->tracking_external ?? 'N/A' }}{{ $item->preregistration->bultoCaption() ? ' · '.$item->preregistration->bultoCaption() : '' }}</div>
-                                    <div class="cons-show-item-meta">{{ $item->preregistration->verified_weight_lbs ?? $item->preregistration->intake_weight_lbs }} lbs</div>
-                                    @if($item->preregistration->status === 'PHOTO_PENDING')
-                                        <div class="cons-show-item-tag">Datos pendientes · el peso ya suma al {{ $unit }}</div>
-                                    @endif
-                                    @if($item->scanned_at)
-                                        <div class="cons-show-item-tag">✓ Recibido en destino (escaneo)</div>
-                                    @endif
-                                </div>
-                                @if($consolidation->status === 'OPEN')
-                                <form action="{{ route('consolidations.items.destroy', [$consolidation->id, $item->id]) }}" method="POST" class="cons-show-item-actions" onsubmit="return confirm('¿Eliminar este paquete del {{ $unit }}? El preregistro quedará disponible para otro {{ $unit }}.');">
-                                    @csrf
-                                    @method('DELETE')
-                                    <button type="submit" class="cons-show-item-remove" title="Eliminar del {{ $unit }}">Eliminar</button>
-                                </form>
-                                @endif
-                            </div>
-                            @else
-                            <div class="cons-show-item cons-show-item--orphan cons-show-item--row">
-                                <div class="cons-show-item-main">
-                                    <div class="cons-show-item-orphan-label">Sin preregistro</div>
-                                    <div class="cons-show-item-orphan-code">{{ $item->unmatched_code }}</div>
-                                    <div class="cons-show-item-orphan-hint">Solo código guardado en el {{ $unit }}</div>
-                                </div>
-                                @if($consolidation->status === 'OPEN')
-                                <form action="{{ route('consolidations.items.destroy', [$consolidation->id, $item->id]) }}" method="POST" class="cons-show-item-actions" onsubmit="return confirm('¿Eliminar este código del {{ $unit }}?');">
-                                    @csrf
-                                    @method('DELETE')
-                                    <button type="submit" class="cons-show-item-remove" title="Eliminar del {{ $unit }}">Eliminar</button>
-                                </form>
-                                @endif
-                            </div>
-                            @endif
-                        @endforeach
-                    </div>
-                @else
-                    <p class="cons-show-empty-p">No hay ítems en este {{ $unit }}</p>
+    {{-- Resumen --}}
+    <div class="cv-stats">
+        <div class="cv-stat cv-stat--status">
+            <span class="cv-stat-label">Estado</span>
+            <span class="cv-stat-value">
+                <span class="cv-status cv-status--{{ strtolower($consolidation->status) }}">{{ $statusLabel }}</span>
+                @if($consolidation->is_receiving || ($consolidation->status === 'OPEN' && ! $isChild && ! $consolidation->is_single))
+                    <span class="cv-receiving">Recibiendo</span>
+                @endif
+            </span>
+        </div>
+        <div class="cv-stat">
+            <span class="cv-stat-label">Paquetes</span>
+            <span class="cv-stat-value">{{ $familyCount }}</span>
+        </div>
+        <div class="cv-stat">
+            <span class="cv-stat-label">Peso</span>
+            <span class="cv-stat-value">{{ number_format($totalLbs, 2) }} <small>lb</small></span>
+        </div>
+        @if($isContainer)
+            <div class="cv-stat">
+                <span class="cv-stat-label">E-containers</span>
+                <span class="cv-stat-value">{{ $eContainers->count() }}</span>
+            </div>
+            <div class="cv-stat">
+                <span class="cv-stat-label">Sueltos</span>
+                <span class="cv-stat-value">{{ $containerSummary['loose']['count'] ?? 0 }}</span>
+            </div>
+        @endif
+        @if($consolidation->status === 'SENT')
+            <div class="cv-stat">
+                <span class="cv-stat-label">Escaneados en destino</span>
+                <span class="cv-stat-value">{{ $report['scanned_count'] }} <small>/ {{ $report['scanned_count'] + $report['missing_count'] }}</small></span>
+            </div>
+        @endif
+    </div>
+    <p class="cv-meta">
+        @if($isChild)
+            Contenedor: <a href="{{ route('consolidations.show', $consolidation->parent_id) }}"><strong>{{ $consolidation->parent?->code }}</strong></a>
+        @else
+            {{ $consolidation->transportNumberLabel() }}: <strong>{{ $consolidation->transport_number ?: '—' }}</strong>
+        @endif
+        @if($consolidation->is_auto) · Automático @endif
+        @if($consolidation->sent_at) · Enviado: <strong>{{ $consolidation->sent_at->format('d/m/Y H:i') }}</strong>@endif
+        @if($consolidation->notes) · Notas: {{ $consolidation->notes }}@endif
+        @if(($report['unmatched_count'] ?? 0) > 0) · <span class="cv-warn">{{ $report['unmatched_count'] }} código(s) sin preregistro</span>@endif
+    </p>
+
+    @if($isContainer)
+        {{-- Contenido del contenedor: E-containers y bultos sueltos (en el contenedor no hay sacos) --}}
+        <h2 class="cv-section-title">E-containers <span>Paquetería</span></h2>
+        @if($eContainers->isEmpty())
+            <div class="cv-empty">
+                Este contenedor no tiene E-containers.
+                @if($consolidation->status === 'OPEN')
+                    <form action="{{ route('consolidations.children.store', $consolidation->id) }}" method="POST" class="cv-inline-form">
+                        @csrf
+                        <input type="hidden" name="kind" value="E_CONTAINER">
+                        <button type="submit" class="cv-link-btn">Abrir E-container</button>
+                    </form>
                 @endif
             </div>
+        @endif
+        <div class="cv-groups">
+            @foreach($eContainers as $group)
+                @php $child = $group['model']; @endphp
+                <section class="cv-group {{ $child->isEContainer() ? 'cv-group--econt' : 'cv-group--sack' }}">
+                    <header class="cv-group-head">
+                        <div>
+                            <a href="{{ route('consolidations.show', $child->id) }}" class="cv-group-title">{{ $child->displayName() }}</a>
+                            <span class="cv-group-code">{{ $child->code }}</span>
+                        </div>
+                        <div class="cv-group-side">
+                            @if($child->is_receiving && $child->status === 'OPEN')
+                                <span class="cv-receiving">Recibiendo</span>
+                            @else
+                                <span class="cv-status cv-status--{{ strtolower($child->status) }}">{{ $child->status === 'CLOSED' ? 'Cerrado' : ($child->status === 'SENT' ? 'Enviado' : 'Abierto') }}</span>
+                            @endif
+                            <span class="cv-group-total">{{ $group['count'] }} paq. · {{ number_format($group['lbs'], 2) }} lb</span>
+                        </div>
+                    </header>
+                    <div class="cv-rows">
+                        @forelse($group['items'] as $item)
+                            @include('consolidations.partials.item-row', ['item' => $item, 'owner' => $child, 'canRemove' => true])
+                        @empty
+                            <p class="cv-rows-empty">Vacío</p>
+                        @endforelse
+                    </div>
+                </section>
+            @endforeach
         </div>
-    </div>
+
+        <h2 class="cv-section-title">Bultos sueltos <span>Dropoff</span></h2>
+        <section class="cv-group cv-group--loose">
+            <header class="cv-group-head">
+                <div><span class="cv-group-title">Sueltos en {{ $consolidation->code }}</span></div>
+                <div class="cv-group-side"><span class="cv-group-total">{{ $containerSummary['loose']['count'] ?? 0 }} paq. · {{ number_format($looseLbs, 2) }} lb</span></div>
+            </header>
+            <div class="cv-rows">
+                @forelse($looseItems as $item)
+                    @include('consolidations.partials.item-row', ['item' => $item, 'owner' => $consolidation, 'canRemove' => true])
+                @empty
+                    <p class="cv-rows-empty">Sin bultos sueltos</p>
+                @endforelse
+            </div>
+        </section>
+    @else
+        {{-- Saco aéreo, saco o E-container: lista de paquetes --}}
+        <section class="cv-group {{ $consolidation->isEContainer() ? 'cv-group--econt' : 'cv-group--sack' }}">
+            <header class="cv-group-head">
+                <div><span class="cv-group-title">Paquetes en este {{ $unit }}</span></div>
+                <div class="cv-group-side"><span class="cv-group-total">{{ $consolidation->items->count() }} paq. · {{ number_format($report['total_lbs'], 2) }} lb</span></div>
+            </header>
+            <div class="cv-rows">
+                @forelse($consolidation->items as $item)
+                    @include('consolidations.partials.item-row', ['item' => $item, 'owner' => $consolidation, 'canRemove' => true])
+                @empty
+                    <p class="cv-rows-empty">Todavía no hay paquetes.</p>
+                @endforelse
+            </div>
+        </section>
+    @endif
+
+    @if($isChild && $consolidation->status === 'OPEN')
+    <section class="cv-group cv-move">
+        <header class="cv-group-head"><div><span class="cv-group-title">Mover un paquete aquí</span></div></header>
+        <p class="cv-move-help">Escanee un paquete del contenedor {{ $consolidation->parent?->code }} para pasarlo a {{ $consolidation->displayName() }}.</p>
+        <form id="cons-move-form" action="{{ route('consolidations.move-item', $consolidation->id) }}" method="POST" class="cons-move-form">
+            @csrf
+            <input type="text" name="code" id="cons-move-code" class="cons-move-input" placeholder="Tracking o warehouse" autocomplete="off" required>
+            <button type="submit" class="mb-btn mb-btn-primary">Mover</button>
+        </form>
+        <div id="cons-move-feedback" class="cons-move-feedback" role="status"></div>
+    </section>
+    @endif
 
     @if($consolidation->status === 'OPEN')
         @if(empty($mode))
@@ -831,6 +962,53 @@
     setTimeout(function() {
         if (input) input.focus();
     }, 50);
+})();
+</script>
+@endpush
+@endif
+
+@if($consolidation->isChild() && $consolidation->status === 'OPEN')
+@push('scripts')
+<script>
+(function() {
+    var form = document.getElementById('cons-move-form');
+    var input = document.getElementById('cons-move-code');
+    var feedback = document.getElementById('cons-move-feedback');
+    if (!form || !input) return;
+    var busy = false;
+
+    function send() {
+        var code = String(input.value || '').trim();
+        if (!code || busy) return;
+        busy = true;
+        feedback.textContent = 'Moviendo ' + code + '…';
+        feedback.className = 'cons-move-feedback';
+        var fd = new FormData(form);
+        fd.set('code', code);
+        fetch(form.action, {
+            method: 'POST',
+            body: fd,
+            credentials: 'same-origin',
+            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+        })
+        .then(function(r) { return r.json().then(function(d) { return { ok: r.ok, d: d }; }); })
+        .then(function(res) {
+            feedback.textContent = res.d.message || (res.ok ? 'Movido.' : 'No se pudo mover.');
+            feedback.className = 'cons-move-feedback ' + (res.ok ? 'is-ok' : 'is-error');
+        })
+        .catch(function() {
+            feedback.textContent = 'Error de conexión.';
+            feedback.className = 'cons-move-feedback is-error';
+        })
+        .finally(function() {
+            busy = false;
+            input.value = '';
+            input.focus();
+        });
+    }
+
+    form.addEventListener('submit', function(e) { e.preventDefault(); send(); });
+    input.focus();
 })();
 </script>
 @endpush

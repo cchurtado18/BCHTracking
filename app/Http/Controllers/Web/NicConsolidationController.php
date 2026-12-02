@@ -20,7 +20,7 @@ class NicConsolidationController extends Controller
             $code = trim((string) $request->input('saco_code'));
             $consolidation = Consolidation::where('code', $code)->where('status', 'SENT')->first();
             if ($consolidation) {
-                return redirect()->route('nic-consolidations.show', $consolidation->id);
+                return redirect()->route('nic-consolidations.show', $consolidation->parent_id ?: $consolidation->id);
             }
 
             return redirect()->route('nic-consolidations.index')
@@ -29,6 +29,7 @@ class NicConsolidationController extends Controller
         }
 
         $query = Consolidation::withCount('items')
+            ->whereNull('parent_id')
             ->where('status', 'SENT');
 
         if ($request->filled('service_type')) {
@@ -36,15 +37,24 @@ class NicConsolidationController extends Controller
         }
 
         $consolidations = $query->orderBy('sent_at', 'desc')->paginate(15)->withQueryString();
+        $childItemCounts = ConsolidationItem::query()
+            ->join('consolidations', 'consolidations.id', '=', 'consolidation_items.consolidation_id')
+            ->whereIn('consolidations.parent_id', $consolidations->getCollection()->pluck('id'))
+            ->selectRaw('consolidations.parent_id as parent_id, COUNT(*) as total')
+            ->groupBy('consolidations.parent_id')
+            ->pluck('total', 'parent_id');
+        $consolidations->getCollection()->each(function (Consolidation $consolidation) use ($childItemCounts) {
+            $consolidation->items_count = (int) $consolidation->items_count + (int) ($childItemCounts[$consolidation->id] ?? 0);
+        });
 
         // Estadísticas con los mismos filtros (sacos enviados)
         $statsQuery = Consolidation::where('status', 'SENT');
         if ($request->filled('service_type')) {
             $statsQuery->where('service_type', $request->service_type);
         }
-        $statsTotal = $statsQuery->count();
-        $statsAir = (clone $statsQuery)->where('service_type', 'AIR')->count();
-        $statsSea = (clone $statsQuery)->where('service_type', 'SEA')->count();
+        $statsTotal = (clone $statsQuery)->whereNull('parent_id')->count();
+        $statsAir = (clone $statsQuery)->whereNull('parent_id')->where('service_type', 'AIR')->count();
+        $statsSea = (clone $statsQuery)->whereNull('parent_id')->where('service_type', 'SEA')->count();
         $statsTotalItems = ConsolidationItem::query()
             ->whereIn('consolidation_id', (clone $statsQuery)->select('id'))
             ->count();
@@ -54,14 +64,21 @@ class NicConsolidationController extends Controller
 
     public function show(string $id)
     {
-        $consolidation = Consolidation::with(['items.preregistration'])->findOrFail($id);
+        $consolidation = Consolidation::findOrFail($id);
+        if ($consolidation->parent_id) {
+            return redirect()->route('nic-consolidations.show', $consolidation->parent_id);
+        }
 
         if ($consolidation->status !== 'SENT') {
             return redirect()->route('nic-consolidations.index')
                 ->with('error', 'Solo se pueden escanear '.$consolidation->unitNoun(true).' enviados.');
         }
 
-        $items = $consolidation->items;
+        $items = ConsolidationItem::query()
+            ->with('preregistration')
+            ->whereIn('consolidation_id', $this->familyIds($consolidation))
+            ->orderByDesc('id')
+            ->get();
         $receivableItems = $items->whereNotNull('preregistration_id')->values();
         $unmatchedItems = $items->whereNull('preregistration_id')->values();
 
@@ -87,6 +104,10 @@ class NicConsolidationController extends Controller
     public function scan(Request $request, string $id)
     {
         $consolidation = Consolidation::query()->findOrFail($id);
+        if ($consolidation->parent_id) {
+            $consolidation = Consolidation::query()->findOrFail($consolidation->parent_id);
+        }
+        $familyIds = $this->familyIds($consolidation);
         $wantsJson = $request->expectsJson() || $request->ajax();
 
         if ($consolidation->status !== 'SENT') {
@@ -129,7 +150,7 @@ class NicConsolidationController extends Controller
         }
 
         // Siguiente ítem del saco con este código que aún no se ha escaneado, ordenado por bulto_index para no perder orden
-        $item = ConsolidationItem::where('consolidation_id', $consolidation->id)
+        $item = ConsolidationItem::whereIn('consolidation_id', $familyIds)
             ->whereIn('preregistration_id', $matchingPreregIds)
             ->whereNull('scanned_at')
             ->join('preregistrations', 'preregistrations.id', '=', 'consolidation_items.preregistration_id')
@@ -138,7 +159,7 @@ class NicConsolidationController extends Controller
             ->first();
 
         if (! $item) {
-            $anyInSack = ConsolidationItem::where('consolidation_id', $consolidation->id)
+            $anyInSack = ConsolidationItem::whereIn('consolidation_id', $familyIds)
                 ->whereIn('preregistration_id', $matchingPreregIds)
                 ->exists();
             if ($anyInSack) {
@@ -191,7 +212,7 @@ class NicConsolidationController extends Controller
 
         if ($request->expectsJson() || $request->ajax()) {
             $receivableQuery = ConsolidationItem::query()
-                ->where('consolidation_id', $consolidation->id)
+                ->whereIn('consolidation_id', $familyIds)
                 ->whereNotNull('preregistration_id');
             $totalItems = (clone $receivableQuery)->count();
             $scannedCount = (clone $receivableQuery)->whereNotNull('scanned_at')->count();
@@ -202,7 +223,7 @@ class NicConsolidationController extends Controller
             ])->render();
 
             $scannedLbsTotal = ConsolidationItem::query()
-                ->where('consolidation_items.consolidation_id', $consolidation->id)
+                ->whereIn('consolidation_items.consolidation_id', $familyIds)
                 ->whereNotNull('consolidation_items.preregistration_id')
                 ->whereNotNull('consolidation_items.scanned_at')
                 ->join('preregistrations', 'preregistrations.id', '=', 'consolidation_items.preregistration_id')
@@ -232,6 +253,9 @@ class NicConsolidationController extends Controller
     public function returnMissing(Request $request, string $id, PreregistrationAdminResetService $resetService)
     {
         $consolidation = Consolidation::query()->findOrFail($id);
+        if ($consolidation->parent_id) {
+            $consolidation = Consolidation::query()->findOrFail($consolidation->parent_id);
+        }
         $back = redirect()->route('nic-consolidations.show', $consolidation->id);
 
         $data = $request->validate([
@@ -250,7 +274,7 @@ class NicConsolidationController extends Controller
 
         $items = ConsolidationItem::query()
             ->with('preregistration')
-            ->where('consolidation_id', $consolidation->id)
+            ->whereIn('consolidation_id', $this->familyIds($consolidation))
             ->whereIn('preregistration_id', $data['preregistration_ids'])
             ->whereNull('scanned_at')
             ->get();
@@ -293,6 +317,9 @@ class NicConsolidationController extends Controller
     public function attachExisting(Request $request, string $id)
     {
         $consolidation = Consolidation::query()->findOrFail($id);
+        if ($consolidation->parent_id) {
+            $consolidation = Consolidation::query()->findOrFail($consolidation->parent_id);
+        }
         $data = $request->validate(['preregistration_id' => 'required|integer']);
         $back = redirect()->route('nic-consolidations.show', $consolidation->id);
 
@@ -364,10 +391,10 @@ class NicConsolidationController extends Controller
     private function attachProblem(Consolidation $consolidation, Preregistration $preregistration): ?string
     {
         $current = $preregistration->consolidationItem?->consolidation;
-        if ($current && (int) $current->id === (int) $consolidation->id) {
+        if ($current && in_array((int) $current->id, $this->familyIds($consolidation), true)) {
             return 'El paquete ya está en este '.$consolidation->unitNoun().'.';
         }
-        if ($current && $current->status !== 'OPEN') {
+        if ($current && ! in_array($current->status, ['OPEN', 'CLOSED'], true)) {
             return 'El paquete pertenece al '.$current->unitNoun().' '.$current->code.', no a este.';
         }
         if ($preregistration->status === 'PHOTO_PENDING') {
@@ -382,6 +409,19 @@ class NicConsolidationController extends Controller
         }
 
         return null;
+    }
+
+    /**
+     * @return array<int, int>
+     */
+    private function familyIds(Consolidation $consolidation): array
+    {
+        return Consolidation::query()
+            ->where('id', $consolidation->id)
+            ->orWhere('parent_id', $consolidation->id)
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
     }
 
     private function preregistrationWeightLbs(?Preregistration $p): float

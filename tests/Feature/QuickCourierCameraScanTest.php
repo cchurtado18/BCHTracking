@@ -62,7 +62,8 @@ class QuickCourierCameraScanTest extends TestCase
             ->assertSee('isAmazonTracking', false)
             ->assertSee('padQuietZone', false)
             ->assertSee('coverMappedCrop', false)
-            ->assertSee('F.CODE_128, F.QR_CODE, F.DATA_MATRIX', false)
+            ->assertSee('F.QR_CODE, F.CODE_128, F.DATA_MATRIX', false)
+            ->assertSee('alnumOnly', false)
             ->assertSee('canonicalTracking', false)
             ->assertSee('trackingFromRaw', false)
             ->assertSee('stripRoutingPrefix', false)
@@ -217,15 +218,18 @@ class QuickCourierCameraScanTest extends TestCase
             ->assertSee('value="TBC"', false);
     }
 
-    public function test_preregistration_index_shows_both_capture_buttons(): void
+    public function test_preregistration_index_links_to_receive_packages_instead_of_quick_captures(): void
     {
         $user = User::factory()->create(['agency_id' => null]);
 
         $this->actingAs($user)
             ->get(route('preregistrations.index'))
             ->assertOk()
-            ->assertSee('Captura rápida Courier')
-            ->assertSee('Captura tracking + foto');
+            ->assertSee(route('receive.index'))
+            ->assertDontSee('Captura rápida Courier')
+            ->assertDontSee('Captura tracking + foto');
+
+        $this->actingAs($user)->get(route('preregistrations.quick-courier'))->assertOk();
     }
 
     public function test_agency_user_cannot_open_quick_courier_or_tracking_photo(): void

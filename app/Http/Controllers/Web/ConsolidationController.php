@@ -35,7 +35,7 @@ class ConsolidationController extends Controller
             session(['consolidations_index_filters' => $request->only($filterKeys)]);
         }
 
-        $query = Consolidation::withCount('items');
+        $query = Consolidation::withCount(['items', 'children'])->whereNull('parent_id');
 
         if ($request->filled('status')) {
             $query->where('status', $request->status);
@@ -47,7 +47,7 @@ class ConsolidationController extends Controller
         $consolidations = $query->orderBy('created_at', 'desc')->paginate(15)->withQueryString();
 
         // Estadísticas con los mismos filtros
-        $statsQuery = Consolidation::query();
+        $statsQuery = Consolidation::query()->whereNull('parent_id');
         if ($request->filled('status')) {
             $statsQuery->where('status', $request->status);
         }
@@ -66,7 +66,29 @@ class ConsolidationController extends Controller
 
     public function create()
     {
-        return view('consolidations.create');
+        return view('consolidations.create', [
+            'openAir' => $this->consolidationService->openPrimaryFor(ServiceType::AIR),
+            'openSea' => $this->consolidationService->openPrimaryFor(ServiceType::SEA),
+        ]);
+    }
+
+    /**
+     * Abre un saco aéreo o contenedor marítimo vacío. Solo uno abierto a la vez.
+     */
+    public function storeEmpty(Request $request)
+    {
+        $data = $request->validate([
+            'service_type' => 'required|'.ServiceType::routeRule(),
+        ]);
+
+        try {
+            $consolidation = $this->consolidationService->openPrimary($data['service_type']);
+        } catch (\RuntimeException $e) {
+            return redirect()->route('consolidations.create')->with('error', $e->getMessage());
+        }
+
+        return redirect()->route('consolidations.show', $consolidation->id)
+            ->with('success', $consolidation->unitNounTitle().' '.$consolidation->code.' abierto. Los paquetes que se reciban entran aquí.');
     }
 
     public function createSelect()
@@ -110,10 +132,11 @@ class ConsolidationController extends Controller
         $data = $request->validated();
         $ids = $data['preregistration_ids'] ?? [];
         unset($data['preregistration_ids']);
-        $data['code'] = $this->consolidationService->generateCode($data['service_type']);
-        $data['status'] = 'OPEN';
-
-        $consolidation = Consolidation::create($data);
+        try {
+            $consolidation = $this->consolidationService->openPrimary($data['service_type'], $data);
+        } catch (\RuntimeException $e) {
+            return back()->withInput()->with('error', $e->getMessage());
+        }
 
         if (is_array($ids)) {
             foreach ($ids as $preregId) {
@@ -145,6 +168,13 @@ class ConsolidationController extends Controller
         }
 
         $sackService = $request->validated()['service_type'];
+        try {
+            $this->consolidationService->assertCanOpenPrimary($sackService);
+        } catch (\RuntimeException $e) {
+            return redirect()->route('consolidations.create-scan')
+                ->withInput($request->except('entry_codes'))
+                ->with('error', $e->getMessage());
+        }
         foreach ($codes as $code) {
             $anyMatch = $this->consolidationService->findAvailableForScan($code, $sackService, true);
             if ($anyMatch && ServiceType::isTbc($anyMatch->service_type)) {
@@ -167,11 +197,8 @@ class ConsolidationController extends Controller
         }
 
         $consolidation = DB::transaction(function () use ($request, $codes) {
-            $consolidation = Consolidation::create([
-                'code' => $this->consolidationService->generateCode($request->validated()['service_type']),
-                'service_type' => $request->validated()['service_type'],
+            $consolidation = $this->consolidationService->openPrimary($request->validated()['service_type'], [
                 'transport_number' => $request->validated()['transport_number'] ?? null,
-                'status' => 'OPEN',
                 'notes' => $request->validated()['notes'] ?? null,
             ]);
 
@@ -239,7 +266,11 @@ class ConsolidationController extends Controller
     public function show(Request $request, string $id)
     {
         $consolidation = $this->loadResolvedConsolidation($id);
+        $consolidation->load(['parent', 'children.items.preregistration']);
         $report = $this->consolidationService->getReport($consolidation);
+        $containerSummary = $consolidation->isContainer()
+            ? $this->consolidationService->containerSummary($consolidation)
+            : null;
 
         $mode = in_array($request->query('mode'), ['scan', 'select'], true) ? $request->query('mode') : null;
 
@@ -252,7 +283,7 @@ class ConsolidationController extends Controller
                 ->get(['id', 'warehouse_code', 'tracking_external', 'label_name', 'service_type', 'intake_weight_lbs', 'bulto_index', 'bultos_total', 'created_at']);
         }
 
-        return view('consolidations.show', compact('consolidation', 'report', 'availablePreregistrations', 'mode'));
+        return view('consolidations.show', compact('consolidation', 'report', 'availablePreregistrations', 'mode', 'containerSummary'));
     }
 
     public function edit(string $id)
@@ -291,9 +322,18 @@ class ConsolidationController extends Controller
         if ($consolidation->status !== 'OPEN') {
             return redirect()->route('consolidations.index')->with('error', 'Solo se pueden eliminar '.$consolidation->unitNoun(true).' abiertos.');
         }
+        if ($consolidation->children()->exists()) {
+            return redirect()->route('consolidations.show', $consolidation->id)
+                ->with('error', 'Este contenedor tiene E-containers. Elimínelos primero.');
+        }
+        $parentId = $consolidation->parent_id;
         $unit = $consolidation->unitNounTitle();
         $consolidation->load(['items.preregistration']);
         $consolidation->delete();
+
+        if ($parentId) {
+            return redirect()->route('consolidations.show', $parentId)->with('success', $unit.' eliminado.');
+        }
 
         return redirect()->route('consolidations.index')->with('success', $unit.' eliminado.');
     }
@@ -434,17 +474,89 @@ class ConsolidationController extends Controller
             ->with('success', "Ítem eliminado del {$unit}".($label ? ": {$label}" : '.'));
     }
 
+    public function markReceiving(string $id)
+    {
+        $consolidation = Consolidation::findOrFail($id);
+
+        try {
+            $this->consolidationService->markReceiving($consolidation);
+        } catch (\RuntimeException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return back()->with('success', $consolidation->displayName().' quedó abierto para recibir. Los paquetes nuevos entran aquí automáticamente.');
+    }
+
+    public function closeAndOpenNext(string $id)
+    {
+        $consolidation = Consolidation::findOrFail($id);
+
+        try {
+            $next = $this->consolidationService->closeAndOpenNext($consolidation);
+        } catch (\RuntimeException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return redirect()->route('consolidations.show', $next->id)
+            ->with('success', $consolidation->displayName().' cerrado. Se abrió '.$next->displayName().' ('.$next->code.').');
+    }
+
+    public function storeChild(Request $request, string $id)
+    {
+        $container = Consolidation::findOrFail($id);
+        $data = $request->validate([
+            'kind' => 'nullable|in:'.Consolidation::KIND_E_CONTAINER,
+        ]);
+
+        try {
+            $child = $this->consolidationService->createChild($container, Consolidation::KIND_E_CONTAINER);
+        } catch (\RuntimeException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return redirect()->route('consolidations.show', $container->id)
+            ->with('success', $child->displayName().' ('.$child->code.') creado en '.$container->code.'.'.($child->is_receiving ? ' Quedó abierto para recibir paquetería.' : ''));
+    }
+
+    public function moveItem(Request $request, string $id): JsonResponse|\Illuminate\Http\RedirectResponse
+    {
+        $child = Consolidation::with('parent')->findOrFail($id);
+        $request->validate(['code' => 'required|string|max:120']);
+
+        try {
+            $package = $this->consolidationService->moveIntoChild($child, (string) $request->input('code'));
+        } catch (\RuntimeException $e) {
+            if ($request->expectsJson()) {
+                return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+            }
+
+            return back()->with('error', $e->getMessage());
+        }
+
+        $message = 'Paquete '.($package->warehouse_code ?: $package->tracking_external).' movido a '.$child->displayName().'.';
+        if ($request->expectsJson()) {
+            return response()->json(['success' => true, 'message' => $message]);
+        }
+
+        return back()->with('success', $message);
+    }
+
     public function send(string $id)
     {
         $consolidation = Consolidation::withCount('items')->findOrFail($id);
         $this->consolidationService->resolveUnmatchedItems($consolidation);
-        $consolidation->loadCount('items');
         $unit = $consolidation->unitNoun();
         $Unit = $consolidation->unitNounTitle();
-        if ($consolidation->status !== 'OPEN') {
-            return back()->with('error', 'Solo se pueden enviar '.$consolidation->unitNoun(true).' abiertos.');
+        if (! in_array($consolidation->status, ['OPEN', 'CLOSED'], true)) {
+            return back()->with('error', 'Solo se pueden enviar '.$consolidation->unitNoun(true).' abiertos o cerrados.');
         }
-        if ($consolidation->items_count < 1) {
+        if ($consolidation->isChild()) {
+            return back()->with('error', 'Este '.$unit.' se envía junto con su contenedor '.$consolidation->parent?->code.'.');
+        }
+        $familyItems = ConsolidationItem::query()
+            ->whereIn('consolidation_id', $this->consolidationService->familyIds($consolidation))
+            ->count();
+        if ($familyItems < 1) {
             return back()->with('error', 'El '.$unit.' no tiene items.');
         }
         try {

@@ -24,6 +24,10 @@ return Application::configure(basePath: dirname(__DIR__))
             'central.worker' => \App\Http\Middleware\EnsureCentralWorker::class,
             'not-packages-only' => \App\Http\Middleware\DenyPackagesOnlyPortal::class,
         ]);
+        // Solo en local: el puente https de la Mac (para probar la cámara en el teléfono) avisa que la página va por https.
+        if (env('APP_ENV') === 'local') {
+            $middleware->trustProxies(at: ['127.0.0.1', '::1']);
+        }
         $middleware->web(append: [
             \App\Http\Middleware\DispatchDuePackageAlerts::class,
         ]);
