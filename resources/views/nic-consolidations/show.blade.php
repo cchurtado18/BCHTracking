@@ -106,9 +106,22 @@
                 </div>
                 <div class="cx-panel-body">
                     <p class="cx-alert cx-alert-warn cx-alert-inline">Si un código tiene varios bultos (bulto 1 de 3, etc.), escanee el mismo código una vez por cada bulto.</p>
+                    @php $canReturnMissing = auth()->user()?->hasPermission(\App\Support\Permission::ACTION_RESET_TO_MIAMI); @endphp
+                    @if($canReturnMissing)
+                    <p class="cx-scan-hint nic-return-help">Si un paquete aparece aquí pero <strong>no vino</strong> en este {{ $consolidation->unitNoun() }}, toque “No vino” para sacarlo. Vuelve a Miami y se puede enviar en otro {{ $consolidation->unitNoun() }}.</p>
+                    @endif
                     <div id="nic-missing-list" class="cx-item-list nic-missing-list">
                         @foreach($missingItems as $item)
+                        @php $missingCode = $item->preregistration->warehouse_code ?? $item->preregistration->tracking_external ?? 'N/A'; @endphp
                         <div class="nic-item-row nic-missing-item" data-code="{{ $item->preregistration->warehouse_code ?? $item->preregistration->tracking_external ?? '' }}">
+                            @if($canReturnMissing)
+                            <form method="POST" action="{{ route('nic-consolidations.return-missing', $consolidation->id) }}" class="nic-return-row-form"
+                                  onsubmit="return confirm(@js('¿El paquete '.$missingCode.' ('.$item->preregistration->label_name.') no vino en este '.$consolidation->unitNoun().'? Se saca del '.$consolidation->unitNoun().' y vuelve a Recibido en Miami para enviarlo en otro.'));">
+                                @csrf
+                                <input type="hidden" name="preregistration_ids[]" value="{{ $item->preregistration_id }}">
+                                <button type="submit" class="nic-return-btn">No vino — sacar del {{ $consolidation->unitNoun() }}</button>
+                            </form>
+                            @endif
                             <div class="nic-item-name">{{ $item->preregistration->label_name }}</div>
                             <div class="nic-item-meta">
                                 Código: <span class="font-mono">{{ $item->preregistration->warehouse_code ?? $item->preregistration->tracking_external ?? 'N/A' }}</span>
@@ -203,6 +216,14 @@
 .nic-register-arrived { margin-top: 0.55rem; border-color: #F3D19C; background: #FFF6E8; color: #7a5200; }
 .nic-register-arrived[hidden] { display: none; }
 .nic-register-hint { display: none; margin: 0.4rem 0 0; }
+.nic-return-help { margin: 0 0 0.6rem; }
+.nic-return-row-form { float: right; margin: 0 0 0.3rem 0.5rem; }
+.nic-return-btn {
+    padding: 0.3rem 0.65rem; border: 1px solid #E5A3A3; border-radius: 999px;
+    background: #fff; color: #9B1C1C; font-size: 0.75rem; font-weight: 800; cursor: pointer;
+}
+.nic-return-btn:hover { background: #FEF2F2; }
+.nic-missing-item::after { content: ''; display: block; clear: both; }
 .nic-attach-form[hidden] { display: none; }
 .nic-attach-hint { margin: 0.4rem 0 0; }
 .nic-register-arrived:not([hidden]) + .nic-register-hint { display: block; }

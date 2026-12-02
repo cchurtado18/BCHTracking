@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Consolidation;
 use App\Models\ConsolidationItem;
 use App\Models\Preregistration;
+use App\Services\PreregistrationAdminResetService;
 use App\Support\TrackingCode;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -223,6 +224,67 @@ class NicConsolidationController extends Controller
 
         return redirect()->route('nic-consolidations.show', $consolidation->id)
             ->with('success', $message);
+    }
+
+    /**
+     * Paquetes marcados en el saco enviado que no llegaron: vuelven a Recibido en Miami y salen del saco.
+     */
+    public function returnMissing(Request $request, string $id, PreregistrationAdminResetService $resetService)
+    {
+        $consolidation = Consolidation::query()->findOrFail($id);
+        $back = redirect()->route('nic-consolidations.show', $consolidation->id);
+
+        $data = $request->validate([
+            'preregistration_ids' => 'required|array|min:1',
+            'preregistration_ids.*' => 'integer',
+            'return_reason' => 'nullable|string|max:2000',
+        ], [
+            'preregistration_ids.required' => 'Indique el paquete que no llegó.',
+        ]);
+        $reason = trim((string) ($data['return_reason'] ?? ''))
+            ?: 'No llegó en el '.$consolidation->unitNoun().' '.$consolidation->code.' (marcado en Nicaragua).';
+
+        if ($consolidation->status !== 'SENT') {
+            return $back->with('error', 'Solo aplica a '.$consolidation->unitNoun(true).' enviados.');
+        }
+
+        $items = ConsolidationItem::query()
+            ->with('preregistration')
+            ->where('consolidation_id', $consolidation->id)
+            ->whereIn('preregistration_id', $data['preregistration_ids'])
+            ->whereNull('scanned_at')
+            ->get();
+
+        $returned = [];
+        $errors = [];
+        foreach ($items as $item) {
+            $package = $item->preregistration;
+            $code = $package->warehouse_code ?: $package->tracking_external;
+            if ($package->status !== 'IN_TRANSIT') {
+                $errors[] = $code.': no está en tránsito.';
+
+                continue;
+            }
+            try {
+                $resetService->resetToMiami($package, $reason);
+                $returned[] = $code;
+            } catch (\InvalidArgumentException $e) {
+                $errors[] = $code.': '.$e->getMessage();
+            }
+        }
+
+        if ($returned === [] && $errors === []) {
+            return $back->with('error', 'Ninguno de los paquetes marcados está pendiente en este '.$consolidation->unitNoun().'.');
+        }
+        if ($returned !== []) {
+            $back->with('success', count($returned).' '.(count($returned) === 1 ? 'paquete regresado' : 'paquetes regresados')
+                .' a Recibido en Miami y quitados de este '.$consolidation->unitNoun().': '.implode(', ', $returned).'.');
+        }
+        if ($errors !== []) {
+            $back->with('error', 'No se pudieron regresar: '.implode(' ', $errors));
+        }
+
+        return $back;
     }
 
     /**
