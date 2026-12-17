@@ -95,6 +95,11 @@
     font-size: 1rem; font-weight: 700; background: #fff;
 }
 .rcv-input--tracking { font-family: ui-monospace, monospace; text-transform: uppercase; }
+.rcv-dims { display: flex; align-items: center; gap: 0.4rem; }
+.rcv-dims .rcv-dim { flex: 1 1 0; min-width: 0; padding: 0.8rem 0.4rem; text-align: center; font-size: 1.15rem; }
+.rcv-dim-x { flex: none; font-size: 1.3rem; font-weight: 800; color: #64748B; }
+.rcv-dim-preview { margin: 0.35rem 0 0; font-size: 0.82rem; font-weight: 700; color: #0A2D6F; }
+.rcv-dim-preview.is-incomplete { color: #B45309; }
 
 .rcv-photo-row {
     display: flex; align-items: center; gap: 0.7rem; margin-top: 0.75rem; padding: 0.6rem 0.75rem;
@@ -250,8 +255,15 @@
                 </div>
 
                 <div class="rcv-field" id="rcvDimWrap" hidden>
-                    <label class="rcv-label" for="rcvDimension">Medidas (pulg.) largo x ancho x alto <span class="rcv-label-opt">· opcional</span></label>
-                    <input type="text" id="rcvDimension" class="rcv-input" inputmode="decimal" autocomplete="off" placeholder="Opcional · ej. 20x15x10">
+                    <label class="rcv-label" for="rcvDimL">Medidas (pulg.) <span class="rcv-label-opt">· opcional</span></label>
+                    <div class="rcv-dims" id="rcvDimension">
+                        <input type="text" id="rcvDimL" class="rcv-input rcv-dim" inputmode="decimal" enterkeyhint="next" autocomplete="off" placeholder="Largo" aria-label="Largo en pulgadas">
+                        <span class="rcv-dim-x" aria-hidden="true">×</span>
+                        <input type="text" id="rcvDimW" class="rcv-input rcv-dim" inputmode="decimal" enterkeyhint="next" autocomplete="off" placeholder="Ancho" aria-label="Ancho en pulgadas">
+                        <span class="rcv-dim-x" aria-hidden="true">×</span>
+                        <input type="text" id="rcvDimH" class="rcv-input rcv-dim" inputmode="decimal" enterkeyhint="done" autocomplete="off" placeholder="Alto" aria-label="Alto en pulgadas">
+                    </div>
+                    <p class="rcv-dim-preview" id="rcvDimPreview" hidden></p>
                 </div>
             </section>
 
@@ -319,7 +331,45 @@
     var thumb = el('rcvThumb'), thumbEmpty = el('rcvThumbEmpty'), photoRow = el('rcvPhotoRow');
     var snapBtn = el('rcvSnap'), snapText = el('rcvSnapText');
     var tracking = el('rcvTracking'), trackingHint = el('rcvTrackingHint'), photoStatus = el('rcvPhotoStatus');
-    var dimWrap = el('rcvDimWrap'), dimension = el('rcvDimension');
+    var dimWrap = el('rcvDimWrap');
+    var dims = [el('rcvDimL'), el('rcvDimW'), el('rcvDimH')];
+    var dimPreview = el('rcvDimPreview');
+    function dimNumber(input) {
+        var v = String(input.value || '').replace(',', '.').trim();
+        return v !== '' && parseFloat(v) > 0 ? v : '';
+    }
+    function dimFilledCount() {
+        return dims.filter(function (d) { return String(d.value || '').trim() !== ''; }).length;
+    }
+    // Medidas como «20x15x10»; vacío si no se escribió nada.
+    function dimensionValue() {
+        var parts = dims.map(dimNumber);
+        return parts.every(Boolean) ? parts.join('x') : '';
+    }
+    function renderDimPreview() {
+        var count = dimFilledCount();
+        dimPreview.hidden = count === 0;
+        var complete = dimensionValue() !== '';
+        dimPreview.classList.toggle('is-incomplete', !complete);
+        dimPreview.textContent = complete
+            ? 'Medidas: ' + dims.map(dimNumber).join(' × ') + ' pulg.'
+            : 'Falta ' + dims.map(function (d, i) { return dimNumber(d) ? null : ['largo', 'ancho', 'alto'][i]; }).filter(Boolean).join(' y ');
+    }
+    dims.forEach(function (input, i) {
+        input.addEventListener('input', function () {
+            // Si escriben x, *, espacio o guion, pasar a la siguiente casilla.
+            var v = String(input.value || '');
+            if (/[x×*\s-]$/i.test(v)) {
+                input.value = v.replace(/[x×*\s-]+$/i, '');
+                if (dims[i + 1]) dims[i + 1].focus();
+            }
+            input.value = input.value.replace(/[^0-9.,]/g, '');
+            renderDimPreview();
+        });
+        input.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter' && dims[i + 1]) { e.preventDefault(); dims[i + 1].focus(); }
+        });
+    });
     var weight = el('rcvWeight'), weightLabel = el('rcvWeightLabel');
     var errorBox = el('rcvError'), saveBtn = el('rcvSave'), target = el('rcvTarget');
     var block = el('rcvBlock'), missingBox = el('rcvMissing');
@@ -671,7 +721,7 @@
         scheduleDuplicateCheck(!e.isTrusted);
         render();
     });
-    [weight, dimension].forEach(function (input) { input.addEventListener('input', render); });
+    [weight].concat(dims).forEach(function (input) { input.addEventListener('input', render); });
     fallbackBtn.addEventListener('click', openFilePicker);
     fallbackInput.addEventListener('change', function () {
         var file = fallbackInput.files && fallbackInput.files[0];
@@ -686,6 +736,9 @@
         if (missing.length) return 'Falta: ' + joinList(missing);
         var w = String(weight.value || '').replace(',', '.').trim();
         if (w && !(parseFloat(w) > 0)) return 'Peso no válido.';
+        if (state.type === 'DROPOFF' && dimFilledCount() > 0 && !dimensionValue()) {
+            return 'Complete largo, ancho y alto, o deje las medidas vacías.';
+        }
         return '';
     }
 
@@ -729,7 +782,8 @@
         state.checkedCode = '';
         tracking.value = '';
         weight.value = '';
-        dimension.value = '';
+        dims.forEach(function (d) { d.value = ''; });
+        renderDimPreview();
         setPhoto(null);
         showError('');
         var ctl = controller();
@@ -753,7 +807,7 @@
         form.append('receive_type', state.type);
         form.append('tracking_external', String(tracking.value || '').trim());
         form.append('intake_weight_lbs', String(weight.value || '').replace(',', '.').trim());
-        if (state.type === 'DROPOFF' && String(dimension.value || '').trim()) form.append('dimension', String(dimension.value || '').trim());
+        if (state.type === 'DROPOFF' && dimensionValue()) form.append('dimension', dimensionValue());
         form.append('photo', state.photo, state.photo.name || 'paquete.jpg');
 
         state.saving = true;
