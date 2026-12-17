@@ -1,8 +1,13 @@
 {{-- Visor: la cámara propia se ve siempre; el lector solo decodifica frames. --}}
-<div id="cspOverlay" class="csp-overlay" hidden data-csp-build="23">
+<div id="cspOverlay" class="csp-overlay" hidden data-csp-build="27">
     <video id="cspVideo" class="csp-video" autoplay muted playsinline webkit-playsinline></video>
     <div id="cspReader" class="csp-reader" aria-hidden="true"></div>
     <div class="csp-frame" aria-hidden="true"></div>
+    <div id="cspZoom" class="csp-zoom" hidden>
+        <button type="button" id="cspZoomOut" class="csp-zoom-btn" aria-label="Alejar">−</button>
+        <span id="cspZoomLevel" class="csp-zoom-level">1×</span>
+        <button type="button" id="cspZoomIn" class="csp-zoom-btn" aria-label="Acercar">+</button>
+    </div>
     <div class="csp-bar csp-bar-top">
         <p id="cspHint" class="csp-hint">Apunte el código de barras o el QR del tracking</p>
         <p id="cspRead" class="csp-read" hidden></p>
@@ -94,6 +99,33 @@
     width: min(22rem, 92vw); display: flex; flex-direction: column;
     gap: 8px; align-items: center;
 }
+/* Zoom: barra horizontal centrada abajo (como la cámara del iPhone): −  1×  + */
+.csp-zoom {
+    position: absolute; left: 50%; transform: translateX(-50%); z-index: 4;
+    display: flex; flex-direction: row; align-items: center; gap: 4px;
+    padding: 4px; border-radius: 999px;
+    background: rgba(0,0,0,0.55); box-shadow: 0 2px 10px rgba(0,0,0,0.35);
+    -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+}
+.csp-bar-bottom > .csp-zoom { position: static; transform: none; margin-bottom: 4px; }
+.csp-zoom[hidden] { display: none !important; }
+.csp-zoom-btn {
+    width: 40px; height: 40px; border: 0; border-radius: 50%;
+    background: rgba(255,255,255,0.18); color: #fff; font-size: 1.45rem; font-weight: 700; line-height: 1;
+    display: flex; align-items: center; justify-content: center; cursor: pointer;
+    touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+.csp-zoom-btn:active { background: rgba(255,255,255,0.35); }
+.csp-zoom-btn:disabled { opacity: 0.3; }
+.csp-zoom-level {
+    min-width: 46px; text-align: center; color: #FFD60A;
+    font-size: 0.95rem; font-weight: 800; font-variant-numeric: tabular-nums;
+}
+/* En Recibir (cámara dentro de la página): abajo al centro; sube cuando aparece «Tomar foto». */
+.csp-inline .csp-zoom { bottom: 0.7rem; }
+.csp-inline.is-photo .csp-zoom { bottom: 4.6rem; }
+.csp-overlay { touch-action: pan-y; }
+.csp-video.is-digital-zoom { transition: transform 0.12s ease-out; }
 .csp-overlay.csp-inline { position: absolute; inset: 0; z-index: 1; border-radius: inherit; overflow: hidden; }
 .csp-inline .csp-close,
 .csp-inline .csp-bar-bottom > :not(#cspRetryCam),
@@ -403,6 +435,22 @@ window.skylinkOpenScanPhotoCamera = function (options) {
     var padCanvas = document.createElement('canvas');
     var padCtx = padCanvas.getContext('2d', { willReadFrequently: true }) || padCanvas.getContext('2d');
     var lastCode = '';
+    var zoomBox = document.getElementById('cspZoom');
+    var zoomInBtn = document.getElementById('cspZoomIn');
+    var zoomOutBtn = document.getElementById('cspZoomOut');
+    var zoomLevelEl = document.getElementById('cspZoomLevel');
+    var photoZoom = 1;
+    var digitalZoom = 1;
+    // Pantalla completa: la barra de zoom va en fila, encima de los controles de abajo.
+    // Dentro de la página (Recibir): flotando abajo al centro de la cámara.
+    if (zoomBox) {
+        var bottomBar = overlay.querySelector('.csp-bar-bottom');
+        var zoomHome = !inlineHost && bottomBar ? bottomBar : overlay;
+        if (zoomBox.parentNode !== zoomHome) {
+            if (zoomHome === bottomBar) bottomBar.insertBefore(zoomBox, bottomBar.firstChild);
+            else overlay.appendChild(zoomBox);
+        }
+    }
 
     function setHint(text) {
         if (hint) hint.textContent = text;
@@ -529,7 +577,7 @@ window.skylinkOpenScanPhotoCamera = function (options) {
         if (readEl) { readEl.hidden = true; readEl.textContent = ''; }
         showOverlayPrealert(null);
         setHint('Apunte el código de barras o el QR del tracking');
-        setZoom(true);
+        showZoomControls();
         startScanLoop();
     }
 
@@ -537,8 +585,7 @@ window.skylinkOpenScanPhotoCamera = function (options) {
         photoMode = true;
         scanning = false;
         pauseScanner();
-        // La foto del paquete se toma sin zoom para que salga completo.
-        setZoom(false);
+        // Se mantiene el zoom que el usuario eligió con + / −.
         overlay.classList.add('is-photo');
         if (confirmRow) confirmRow.hidden = skipScan;
         if (btnManual) btnManual.hidden = true;
@@ -658,6 +705,7 @@ window.skylinkOpenScanPhotoCamera = function (options) {
         closed = true;
         if (session === window.__cspSession) window.__cspSession += 1;
         stopAll();
+        hideZoomControls();
         overlay.hidden = true;
         overlay.classList.remove('is-photo');
         if (btnShutter) btnShutter.hidden = true;
@@ -673,9 +721,13 @@ window.skylinkOpenScanPhotoCamera = function (options) {
         if (!video || !video.videoWidth) return Promise.reject(new Error('La cámara aún no está lista'));
         var canvas = document.createElement('canvas');
         var ctx = canvas.getContext('2d');
-        canvas.width = video.videoWidth;
-        canvas.height = video.videoHeight;
-        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        var vw = video.videoWidth, vh = video.videoHeight;
+        // Zoom digital (teléfonos sin zoom de cámara): recortar el centro como se ve en pantalla.
+        var z = digitalZoom > 1 ? digitalZoom : 1;
+        var sw = Math.round(vw / z), sh = Math.round(vh / z);
+        canvas.width = sw;
+        canvas.height = sh;
+        ctx.drawImage(video, Math.round((vw - sw) / 2), Math.round((vh - sh) / 2), sw, sh, 0, 0, sw, sh);
         return new Promise(function (resolve, reject) {
             canvas.toBlob(function (blob) {
                 if (!blob) { reject(new Error('No se pudo capturar la foto')); return; }
@@ -872,20 +924,94 @@ window.skylinkOpenScanPhotoCamera = function (options) {
         timer = setTimeout(pump, 50);
     }
 
-    // Zoom al escanear: el teléfono se sostiene más lejos y enfoca (de cerca los iPhone Pro no enfocan un QR pequeño).
-    var SCAN_ZOOM = 2;
-    function setZoom(forScan) {
+    // Zoom (+ / − y pellizco): usa el zoom de la cámara si el teléfono lo permite; si no, zoom digital.
+    var DIGITAL_MAX = 4;
+    function zoomRange() {
         try {
             var track = stream && stream.getVideoTracks()[0];
-            if (!track || typeof track.getCapabilities !== 'function') return;
-            var caps = track.getCapabilities() || {};
-            if (!caps.zoom || typeof caps.zoom.max !== 'number') return;
-            var min = typeof caps.zoom.min === 'number' ? caps.zoom.min : 1;
-            var level = forScan ? Math.min(SCAN_ZOOM, caps.zoom.max) : Math.max(1, min);
-            track.applyConstraints({ advanced: [{ zoom: level }] }).catch(function () {});
-            scanDebug.zoom = level;
+            var caps = track && typeof track.getCapabilities === 'function' ? (track.getCapabilities() || {}) : {};
+            if (caps.zoom && typeof caps.zoom.max === 'number' && caps.zoom.max > 1) {
+                var min = typeof caps.zoom.min === 'number' ? caps.zoom.min : 1;
+                return { hw: true, min: min, max: Math.min(caps.zoom.max, 10) };
+            }
         } catch (e) {}
+        return { hw: false, min: 1, max: DIGITAL_MAX };
     }
+
+    function stepFor(level) { return level < 2 ? 0.5 : 1; }
+
+    function applyPhotoZoom(level) {
+        var r = zoomRange();
+        level = Math.max(r.min, Math.min(r.max, Math.round(level * 10) / 10));
+        photoZoom = level;
+        if (r.hw) {
+            digitalZoom = 1;
+            video.style.transform = '';
+            try {
+                stream.getVideoTracks()[0].applyConstraints({ advanced: [{ zoom: level }] }).catch(function () {});
+            } catch (e) {}
+        } else {
+            digitalZoom = level;
+            video.classList.add('is-digital-zoom');
+            video.style.transform = level > 1 ? 'scale(' + level + ')' : '';
+        }
+        scanDebug.zoom = level;
+        if (zoomLevelEl) zoomLevelEl.textContent = (level % 1 ? level.toFixed(1) : String(level)) + '×';
+        if (zoomInBtn) zoomInBtn.disabled = level >= r.max;
+        if (zoomOutBtn) zoomOutBtn.disabled = level <= r.min;
+    }
+
+    // Al abrir la cámara (y en cada paquete nuevo) empieza en 1× con los botones visibles.
+    function showZoomControls() {
+        if (!zoomBox || !video) return;
+        if (!video.videoWidth) {
+            video.addEventListener('loadedmetadata', function () { if (!isStale()) showZoomControls(); }, { once: true });
+            return;
+        }
+        var r = zoomRange();
+        zoomBox.hidden = false;
+        applyPhotoZoom(Math.max(1, r.min));
+    }
+
+    function hideZoomControls() {
+        if (zoomBox) zoomBox.hidden = true;
+        digitalZoom = 1;
+        photoZoom = 1;
+        if (video) video.style.transform = '';
+    }
+
+    if (zoomInBtn) zoomInBtn.onclick = function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        applyPhotoZoom(photoZoom + stepFor(photoZoom));
+    };
+    if (zoomOutBtn) zoomOutBtn.onclick = function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        applyPhotoZoom(photoZoom - stepFor(photoZoom - 0.01));
+    };
+
+    // Pellizcar con dos dedos sobre la cámara para acercar o alejar (solo al tomar la foto).
+    var pinch = null;
+    function touchDistance(t) {
+        var dx = t[0].clientX - t[1].clientX, dy = t[0].clientY - t[1].clientY;
+        return Math.sqrt(dx * dx + dy * dy);
+    }
+    overlay.ontouchstart = function (e) {
+        if (!zoomBox || zoomBox.hidden || e.touches.length !== 2) return;
+        pinch = { dist: touchDistance(e.touches), zoom: photoZoom, last: 0 };
+    };
+    overlay.ontouchmove = function (e) {
+        if (!pinch || e.touches.length !== 2) return;
+        e.preventDefault();
+        var now = Date.now();
+        if (now - pinch.last < 60) return;
+        pinch.last = now;
+        applyPhotoZoom(pinch.zoom * (touchDistance(e.touches) / pinch.dist));
+    };
+    overlay.ontouchend = function (e) {
+        if (e.touches.length < 2) pinch = null;
+    };
 
     // Diagnóstico: abrir la página con ?scandebug=1 muestra qué lee la cámara.
     var scanDebug = { on: /[?&]scandebug=1/.test(location.search), ticks: 0, last: '', zoom: '-' };
@@ -919,7 +1045,7 @@ window.skylinkOpenScanPhotoCamera = function (options) {
                     track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(function () {});
                 }
             } catch (e) {}
-            setZoom(!photoMode && !skipScan);
+            showZoomControls();
             renderScanDebug();
         });
     }

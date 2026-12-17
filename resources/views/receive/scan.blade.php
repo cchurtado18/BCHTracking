@@ -486,7 +486,7 @@
             text = 'Abriendo cámara…';
         } else if (!hasTracking) {
             text = (state.scanSince && Date.now() - state.scanSince > 5000)
-                ? '¿No lee? Aleje el teléfono (20–30 cm) para que enfoque.'
+                ? '¿No lee? Aleje el teléfono (20–30 cm) y use + para acercar.'
                 : 'Apunte al código de barras o QR.';
         } else {
             cls += ' is-ok'; text = 'Revise el tracking. Si está bien, toque «Tomar foto».';
