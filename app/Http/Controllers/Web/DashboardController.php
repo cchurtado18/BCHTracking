@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Agency;
 use App\Models\Consolidation;
 use App\Models\Preregistration;
+use App\Support\QueryDate;
 use Illuminate\Http\Request;
 
 class DashboardController extends Controller
@@ -77,7 +78,7 @@ class DashboardController extends Controller
         $agenciesForFilter = Agency::where('is_active', true)->orderBy('name')->get();
         $selectedAgency = $agencyId ? Agency::find($agencyId) : null;
         if ($selectedAgency) {
-            $periodLabel .= ' · ' . $selectedAgency->name;
+            $periodLabel .= ' · '.$selectedAgency->name;
         }
         if ($serviceType === 'AIR') {
             $periodLabel .= ' · Aéreo';
@@ -456,7 +457,7 @@ class DashboardController extends Controller
         $agencyIdRaw = $request->input('agency_id');
         $serviceTypeRaw = $request->input('service_type');
 
-        $today = now()->toDateString();
+        $today = now(config('app.display_timezone') ?: 'America/New_York')->toDateString();
         $hasDateFilter = $this->normalizeDate($dateFromRaw) !== null || $this->normalizeDate($dateToRaw) !== null;
         $dateFrom = null;
         $dateTo = null;
@@ -483,7 +484,7 @@ class DashboardController extends Controller
 
         $query = Preregistration::query();
         if ($dateFrom !== null && $dateTo !== null) {
-            $query->whereDate('created_at', '>=', $dateFrom)->whereDate('created_at', '<=', $dateTo);
+            QueryDate::applyLocalDateRange($query, 'created_at', $dateFrom, $dateTo);
         }
         if ($agencyId) {
             $query->where('agency_id', $agencyId);
@@ -499,7 +500,7 @@ class DashboardController extends Controller
         $periodLabel = $hasDateFilter ? "Del {$dateFrom} al {$dateTo}" : 'Todos los periodos';
         $selectedAgency = $agencyId ? Agency::find($agencyId) : null;
         if ($selectedAgency) {
-            $periodLabel .= ' · ' . $selectedAgency->name;
+            $periodLabel .= ' · '.$selectedAgency->name;
         }
         if ($serviceType === 'AIR') {
             $periodLabel .= ' · Aéreo';
@@ -537,6 +538,7 @@ class DashboardController extends Controller
             return null;
         }
         $date = \DateTime::createFromFormat('Y-m-d', $value);
+
         return $date && $date->format('Y-m-d') === $value ? $value : null;
     }
 
@@ -549,6 +551,7 @@ class DashboardController extends Controller
             return null;
         }
         $id = (int) $value;
+
         return $id > 0 ? $id : null;
     }
 }

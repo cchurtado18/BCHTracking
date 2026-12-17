@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Support\ServiceType;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -48,6 +49,36 @@ class Consolidation extends Model
     public function children(): HasMany
     {
         return $this->hasMany(self::class, 'parent_id')->orderBy('id');
+    }
+
+    /**
+     * Enviados cuyo contenido ya se escaneó completo en Nicaragua (incluye sus E-containers).
+     * No existe un estado guardado "RECEIVED": se deduce de los escaneos.
+     */
+    public function scopeReceivedInNic(Builder $query): Builder
+    {
+        return $query->where('consolidations.status', 'SENT')
+            ->whereExists(fn ($q) => $this->familyItemsSubquery($q))
+            ->whereNotExists(fn ($q) => $this->familyItemsSubquery($q)->whereNull('ci.scanned_at'));
+    }
+
+    /** Enviados que todavía tienen paquetes sin escanear en Nicaragua. */
+    public function scopeInTransitToNic(Builder $query): Builder
+    {
+        return $query->where('consolidations.status', 'SENT')
+            ->where(fn ($q) => $q
+                ->whereNotExists(fn ($sub) => $this->familyItemsSubquery($sub))
+                ->orWhereExists(fn ($sub) => $this->familyItemsSubquery($sub)->whereNull('ci.scanned_at')));
+    }
+
+    private function familyItemsSubquery($q)
+    {
+        return $q->selectRaw('1')
+            ->from('consolidation_items as ci')
+            ->join('consolidations as fam', 'fam.id', '=', 'ci.consolidation_id')
+            ->whereNotNull('ci.preregistration_id')
+            ->where(fn ($w) => $w->whereColumn('fam.id', 'consolidations.id')
+                ->orWhereColumn('fam.parent_id', 'consolidations.id'));
     }
 
     public function isContainer(): bool

@@ -2,13 +2,14 @@
 
 namespace App\Http\Controllers\Web;
 
-use App\Http\Controllers\Controller;
 use App\Http\Controllers\Concerns\AuthorizesAgencyAccess;
+use App\Http\Controllers\Controller;
 use App\Models\AccountingInvoice;
 use App\Models\Agency;
 use App\Models\Preregistration;
 use App\Services\PackageProcessingService;
 use App\Services\WarehouseService;
+use App\Support\QueryDate;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
@@ -29,6 +30,36 @@ class PackageController extends Controller
         }
 
         return $query;
+    }
+
+    /**
+     * Filtros del listado de paquetes (los mismos para la tabla y las tarjetas de totales).
+     */
+    private function applyIndexFilters($query, Request $request): void
+    {
+        if ($request->filled('status')) {
+            $query->where('status', $request->status);
+        }
+        if ($request->filled('service_type')) {
+            $query->where('service_type', $request->service_type);
+        }
+        if ($request->filled('intake_type')) {
+            $query->where('intake_type', $request->intake_type);
+        }
+        if ($request->filled('search')) {
+            $search = trim((string) $request->search);
+            $query->where(function ($q) use ($search) {
+                $q->where('tracking_external', 'like', "%{$search}%")
+                    ->orWhere('warehouse_code', 'like', "%{$search}%")
+                    ->orWhere('label_name', 'like', "%{$search}%");
+            });
+        }
+        if (! auth()->user() || ! auth()->user()->isAgencyUser()) {
+            if ($request->filled('agency_id') && (int) $request->agency_id > 0) {
+                $query->where('agency_id', (int) $request->agency_id);
+            }
+        }
+        QueryDate::applyLocalDateRange($query, 'created_at', $request->input('date_from'), $request->input('date_to'));
     }
 
     public function index(Request $request)
@@ -67,35 +98,7 @@ class PackageController extends Controller
 
         $query = Preregistration::with('agency.parent');
         $this->scopePackagesForCurrentUser($query);
-
-        if ($request->filled('status')) {
-            $query->where('status', $request->status);
-        }
-        if ($request->filled('service_type')) {
-            $query->where('service_type', $request->service_type);
-        }
-        if ($request->filled('intake_type')) {
-            $query->where('intake_type', $request->intake_type);
-        }
-        if ($request->filled('search')) {
-            $search = $request->search;
-            $query->where(function ($q) use ($search) {
-                $q->where('tracking_external', 'like', "%{$search}%")
-                    ->orWhere('warehouse_code', 'like', "%{$search}%")
-                    ->orWhere('label_name', 'like', "%{$search}%");
-            });
-        }
-        if (! auth()->user() || ! auth()->user()->isAgencyUser()) {
-            if ($request->filled('agency_id') && (int) $request->agency_id > 0) {
-                $query->where('agency_id', (int) $request->agency_id);
-            }
-        }
-        if ($request->filled('date_from')) {
-            $query->whereDate('created_at', '>=', $request->date_from);
-        }
-        if ($request->filled('date_to')) {
-            $query->whereDate('created_at', '<=', $request->date_to);
-        }
+        $this->applyIndexFilters($query, $request);
 
         $packages = $query->orderBy('created_at', 'desc')->paginate(15)->withQueryString();
         $packages->getCollection()->each(function (Preregistration $package) {
@@ -108,34 +111,7 @@ class PackageController extends Controller
         // Estadísticas con los mismos filtros (para la vista principal)
         $statsQuery = Preregistration::query();
         $this->scopePackagesForCurrentUser($statsQuery);
-        if ($request->filled('status')) {
-            $statsQuery->where('status', $request->status);
-        }
-        if ($request->filled('service_type')) {
-            $statsQuery->where('service_type', $request->service_type);
-        }
-        if ($request->filled('intake_type')) {
-            $statsQuery->where('intake_type', $request->intake_type);
-        }
-        if ($request->filled('search')) {
-            $search = $request->search;
-            $statsQuery->where(function ($q) use ($search) {
-                $q->where('tracking_external', 'like', "%{$search}%")
-                    ->orWhere('warehouse_code', 'like', "%{$search}%")
-                    ->orWhere('label_name', 'like', "%{$search}%");
-            });
-        }
-        if (! auth()->user() || ! auth()->user()->isAgencyUser()) {
-            if ($request->filled('agency_id') && (int) $request->agency_id > 0) {
-                $statsQuery->where('agency_id', (int) $request->agency_id);
-            }
-        }
-        if ($request->filled('date_from')) {
-            $statsQuery->whereDate('created_at', '>=', $request->date_from);
-        }
-        if ($request->filled('date_to')) {
-            $statsQuery->whereDate('created_at', '<=', $request->date_to);
-        }
+        $this->applyIndexFilters($statsQuery, $request);
         $statsTotal = $statsQuery->count();
         $statsAir = (clone $statsQuery)->where('service_type', 'AIR')->count();
         $statsSea = (clone $statsQuery)->whereIn('service_type', ['SEA', 'CFT'])->count();

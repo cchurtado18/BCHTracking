@@ -19,6 +19,7 @@ use App\Models\Preregistration;
 use App\Models\ReceiptNote;
 use App\Models\User;
 use App\Services\PreregistrationTrashService;
+use App\Support\QueryDate;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -173,12 +174,7 @@ class AuditLogController extends Controller
         if ($request->filled('user_id') && (int) $request->user_id > 0) {
             $query->where('user_id', (int) $request->user_id);
         }
-        if ($request->filled('date_from')) {
-            $query->whereDate('created_at', '>=', $request->date_from);
-        }
-        if ($request->filled('date_to')) {
-            $query->whereDate('created_at', '<=', $request->date_to);
-        }
+        QueryDate::applyLocalDateRange($query, 'created_at', $request->input('date_from'), $request->input('date_to'));
         if (! $request->filled('search')) {
             return;
         }

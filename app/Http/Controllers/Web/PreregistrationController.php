@@ -14,6 +14,7 @@ use App\Services\ClientPackageStatusMailer;
 use App\Services\ConsolidationService;
 use App\Services\PreregistrationPhotoService;
 use App\Services\WarehouseService;
+use App\Support\QueryDate;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -71,38 +72,7 @@ class PreregistrationController extends Controller
         }
 
         $query = Preregistration::with(['photos', 'agency.parent', 'consolidationItem.consolidation']);
-
-        if ($request->filled('service_type')) {
-            $query->where('service_type', $request->service_type);
-        }
-        if ($request->filled('intake_type')) {
-            $query->where('intake_type', $request->intake_type);
-        }
-        if ($request->filled('status')) {
-            $query->where('status', $request->status);
-        }
-        if ($request->filled('agency_id') && (int) $request->agency_id > 0) {
-            $query->where('agency_id', (int) $request->agency_id);
-        }
-        if ($request->boolean('no_client')) {
-            $query->whereNull('agency_id');
-        }
-        $this->applyRouteFilter($query, $request->input('route'));
-        if ($request->filled('search')) {
-            $search = $request->search;
-            $query->where(function ($q) use ($search) {
-                $q->where('tracking_external', 'like', "%{$search}%")
-                    ->orWhere('warehouse_code', 'like', "%{$search}%")
-                    ->orWhere('label_name', 'like', "%{$search}%");
-            });
-        }
-        if ($request->filled('date_from')) {
-            $query->whereDate('created_at', '>=', $request->date_from);
-        }
-        if ($request->filled('date_to')) {
-            $query->whereDate('created_at', '<=', $request->date_to);
-        }
-        $this->applyConsolidationFilter($query, $request->input('consolidation'));
+        $this->applyIndexFilters($query, $request);
 
         $preregistrations = $query->orderBy('created_at', 'desc')->paginate(15)->withQueryString();
         $preregistrations->getCollection()->each(function (Preregistration $package) {
@@ -113,37 +83,7 @@ class PreregistrationController extends Controller
 
         // Estadísticas con los mismos filtros
         $statsQuery = Preregistration::query();
-        if ($request->filled('service_type')) {
-            $statsQuery->where('service_type', $request->service_type);
-        }
-        if ($request->filled('intake_type')) {
-            $statsQuery->where('intake_type', $request->intake_type);
-        }
-        if ($request->filled('status')) {
-            $statsQuery->where('status', $request->status);
-        }
-        if ($request->filled('agency_id') && (int) $request->agency_id > 0) {
-            $statsQuery->where('agency_id', (int) $request->agency_id);
-        }
-        if ($request->boolean('no_client')) {
-            $statsQuery->whereNull('agency_id');
-        }
-        $this->applyRouteFilter($statsQuery, $request->input('route'));
-        if ($request->filled('search')) {
-            $search = $request->search;
-            $statsQuery->where(function ($q) use ($search) {
-                $q->where('tracking_external', 'like', "%{$search}%")
-                    ->orWhere('warehouse_code', 'like', "%{$search}%")
-                    ->orWhere('label_name', 'like', "%{$search}%");
-            });
-        }
-        if ($request->filled('date_from')) {
-            $statsQuery->whereDate('created_at', '>=', $request->date_from);
-        }
-        if ($request->filled('date_to')) {
-            $statsQuery->whereDate('created_at', '<=', $request->date_to);
-        }
-        $this->applyConsolidationFilter($statsQuery, $request->input('consolidation'));
+        $this->applyIndexFilters($statsQuery, $request);
         $statsTotal = $statsQuery->count();
         $statsAir = (clone $statsQuery)->where('service_type', 'AIR')->count();
         $statsSea = (clone $statsQuery)->whereIn('service_type', ['SEA', 'CFT'])->count();
@@ -591,6 +531,39 @@ class PreregistrationController extends Controller
 
             return $this->storeError($request, 'No se pudo guardar los bultos. '.$e->getMessage());
         }
+    }
+
+    /**
+     * Filtros del listado de preregistros (los mismos para la tabla y las tarjetas de totales).
+     */
+    private function applyIndexFilters(Builder $query, Request $request): void
+    {
+        if ($request->filled('service_type')) {
+            $query->where('service_type', $request->service_type);
+        }
+        if ($request->filled('intake_type')) {
+            $query->where('intake_type', $request->intake_type);
+        }
+        if ($request->filled('status')) {
+            $query->where('status', $request->status);
+        }
+        if ($request->filled('agency_id') && (int) $request->agency_id > 0) {
+            $query->where('agency_id', (int) $request->agency_id);
+        }
+        if ($request->boolean('no_client')) {
+            $query->whereNull('agency_id');
+        }
+        $this->applyRouteFilter($query, $request->input('route'));
+        if ($request->filled('search')) {
+            $search = trim((string) $request->search);
+            $query->where(function ($q) use ($search) {
+                $q->where('tracking_external', 'like', "%{$search}%")
+                    ->orWhere('warehouse_code', 'like', "%{$search}%")
+                    ->orWhere('label_name', 'like', "%{$search}%");
+            });
+        }
+        QueryDate::applyLocalDateRange($query, 'created_at', $request->input('date_from'), $request->input('date_to'));
+        $this->applyConsolidationFilter($query, $request->input('consolidation'));
     }
 
     private function applyRouteFilter($query, mixed $route): void

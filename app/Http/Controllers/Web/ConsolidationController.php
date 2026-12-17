@@ -19,6 +19,25 @@ class ConsolidationController extends Controller
 {
     public function __construct(protected ConsolidationService $consolidationService) {}
 
+    /**
+     * "Enviado" = va en camino (aún tiene paquetes sin escanear en Nicaragua).
+     * "Recibido" = enviado y todo su contenido ya se escaneó en Nicaragua.
+     */
+    private function applyIndexFilters($query, Request $request): void
+    {
+        $status = (string) $request->input('status', '');
+        if ($status === 'SENT') {
+            $query->inTransitToNic();
+        } elseif ($status === 'RECEIVED') {
+            $query->where(fn ($q) => $q->where('status', 'RECEIVED')->orWhere(fn ($r) => $r->receivedInNic()));
+        } elseif ($status !== '') {
+            $query->where('status', $status);
+        }
+        if ($request->filled('service_type')) {
+            $query->where('service_type', $request->service_type);
+        }
+    }
+
     public function index(Request $request)
     {
         if ($request->has('clear_filters')) {
@@ -36,32 +55,26 @@ class ConsolidationController extends Controller
         }
 
         $query = Consolidation::withCount(['items', 'children'])->whereNull('parent_id');
-
-        if ($request->filled('status')) {
-            $query->where('status', $request->status);
-        }
-        if ($request->filled('service_type')) {
-            $query->where('service_type', $request->service_type);
-        }
+        $this->applyIndexFilters($query, $request);
 
         $consolidations = $query->orderBy('created_at', 'desc')->paginate(15)->withQueryString();
+        $receivedIds = Consolidation::query()
+            ->whereIn('id', $consolidations->getCollection()->pluck('id'))
+            ->receivedInNic()
+            ->pluck('id')
+            ->all();
 
         // Estadísticas con los mismos filtros
         $statsQuery = Consolidation::query()->whereNull('parent_id');
-        if ($request->filled('status')) {
-            $statsQuery->where('status', $request->status);
-        }
-        if ($request->filled('service_type')) {
-            $statsQuery->where('service_type', $request->service_type);
-        }
+        $this->applyIndexFilters($statsQuery, $request);
         $statsTotal = $statsQuery->count();
         $statsOpen = (clone $statsQuery)->where('status', 'OPEN')->count();
-        $statsSent = (clone $statsQuery)->where('status', 'SENT')->count();
-        $statsReceived = (clone $statsQuery)->where('status', 'RECEIVED')->count();
+        $statsSent = (clone $statsQuery)->inTransitToNic()->count();
+        $statsReceived = (clone $statsQuery)->where(fn ($q) => $q->where('status', 'RECEIVED')->orWhere(fn ($r) => $r->receivedInNic()))->count();
         $statsAir = (clone $statsQuery)->where('service_type', 'AIR')->count();
         $statsSea = (clone $statsQuery)->where('service_type', 'SEA')->count();
 
-        return view('consolidations.index', compact('consolidations', 'statsTotal', 'statsOpen', 'statsSent', 'statsReceived', 'statsAir', 'statsSea'));
+        return view('consolidations.index', compact('consolidations', 'receivedIds', 'statsTotal', 'statsOpen', 'statsSent', 'statsReceived', 'statsAir', 'statsSea'));
     }
 
     public function create()

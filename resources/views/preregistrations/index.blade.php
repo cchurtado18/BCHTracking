@@ -456,6 +456,8 @@
     background: #fff; color: #334155; font-weight: 800; font-size: 0.85rem; text-decoration: none;
 }
 .pm-chip.is-active { border-color: #0A2D6F; background: #0A2D6F; color: #fff; }
+.pm-hidden-filters { margin: 0 0 0.5rem; padding: 0.5rem 0.7rem; border-radius: 10px; background: #FFF7E6; color: #7A4B00; font-size: 0.82rem; }
+.pm-hidden-filters a { color: #0A2D6F; font-weight: 600; }
 .pm-count { margin: 0 0 0.5rem; color: #64748B; font-size: 0.82rem; font-weight: 700; }
 .pm-list { display: flex; flex-direction: column; gap: 0.55rem; }
 .pm-card {
@@ -654,8 +656,15 @@
             ['label' => 'Hoy', 'set' => ['date_from' => $pmToday, 'date_to' => $pmToday], 'active' => $pmIsToday],
             ['label' => 'Aéreo', 'set' => ['route' => 'AIR'], 'active' => strtoupper((string) request('route')) === 'AIR'],
             ['label' => 'Marítimo', 'set' => ['route' => 'SEA'], 'active' => strtoupper((string) request('route')) === 'SEA'],
+            ['label' => 'Pendientes', 'set' => ['status' => 'PHOTO_PENDING'], 'active' => request('status') === 'PHOTO_PENDING'],
             ['label' => 'Sin cliente', 'set' => ['no_client' => '1'], 'active' => request()->boolean('no_client')],
         ];
+        // Filtros que la vista de teléfono no muestra (vienen del escritorio o de la sesión guardada).
+        $pmHidden = collect(['service_type', 'intake_type', 'agency_id', 'consolidation'])
+            ->filter(fn ($key) => filled(request($key)))
+            ->isNotEmpty()
+            || (filled(request('status')) && request('status') !== 'PHOTO_PENDING')
+            || ((filled(request('date_from')) || filled(request('date_to'))) && ! $pmIsToday);
     @endphp
     <div class="preregs-mobile">
         <form method="GET" action="{{ route('preregistrations.index') }}" class="pm-search">
@@ -670,6 +679,9 @@
                 <a href="{{ $pmToggle($chip['set'], $chip['active']) }}" class="pm-chip {{ $chip['active'] ? 'is-active' : '' }}">{{ $chip['label'] }}</a>
             @endforeach
         </div>
+        @if($pmHidden)
+            <p class="pm-hidden-filters">Hay otros filtros activos. <a href="{{ route('preregistrations.index', ['clear_filters' => 1]) }}">Quitar filtros</a></p>
+        @endif
         <p class="pm-count">{{ $preregistrations->total() }} {{ $preregistrations->total() === 1 ? 'paquete' : 'paquetes' }}</p>
         <div class="pm-list">
             @forelse($preregistrations as $preregistration)

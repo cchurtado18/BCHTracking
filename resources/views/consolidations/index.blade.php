@@ -115,7 +115,8 @@
                             'RECEIVED' => ['Recibido', 'cx-status--paid'],
                             'CANCELLED' => ['Cancelado', 'cx-status--overdue'],
                         ];
-                        $sl = $statusLabels[$consolidation->status ?? ''] ?? [$consolidation->status ?? '—', 'cx-status--open'];
+                        $rowStatus = $consolidation->status === 'SENT' && in_array($consolidation->id, $receivedIds ?? [], true) ? 'RECEIVED' : $consolidation->status;
+                        $sl = $statusLabels[$rowStatus ?? ''] ?? [$rowStatus ?? '—', 'cx-status--open'];
                     @endphp
                     <tr>
                         <td>

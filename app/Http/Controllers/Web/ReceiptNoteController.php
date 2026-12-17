@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Agency;
 use App\Models\Preregistration;
 use App\Models\ReceiptNote;
+use App\Support\QueryDate;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -25,18 +26,13 @@ class ReceiptNoteController extends Controller
                 $query->where('agency_id', (int) $request->agency_id);
             }
         }
-        if ($request->filled('date_from')) {
-            $query->whereDate('created_at', '>=', $request->date_from);
-        }
-        if ($request->filled('date_to')) {
-            $query->whereDate('created_at', '<=', $request->date_to);
-        }
+        QueryDate::applyLocalDateRange($query, 'created_at', $request->input('date_from'), $request->input('date_to'));
         if ($request->filled('q')) {
             $q = trim($request->q);
             $query->where(function ($qq) use ($q) {
                 $qq->where('code', 'like', '%'.$q.'%')
-                   ->orWhere('delivered_by', 'like', '%'.$q.'%')
-                   ->orWhere('delivered_by_id_number', 'like', '%'.$q.'%');
+                    ->orWhere('delivered_by', 'like', '%'.$q.'%')
+                    ->orWhere('delivered_by_id_number', 'like', '%'.$q.'%');
             });
         }
 
@@ -181,6 +177,7 @@ class ReceiptNoteController extends Controller
             if ($skipped > 0) {
                 $msg .= " Se omitieron {$skipped} (ver detalles).";
             }
+
             return redirect()->route('receipt-notes.batch', $params)
                 ->with('success', $msg)
                 ->with('warning', $errors ? implode(' • ', $errors) : null);
@@ -202,6 +199,7 @@ class ReceiptNoteController extends Controller
             if ((int) $pre->receipt_note_id === (int) $note->id) {
                 return [false, 'Ya estaba en esta nota.'];
             }
+
             return [false, 'Ya pertenece a otra nota de recepción.'];
         }
         $noteAgency = $note->relationLoaded('agency') ? $note->agency : $note->agency()->first();
